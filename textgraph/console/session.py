@@ -22,6 +22,7 @@ import re
 from collections import OrderedDict
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from typing import Any
 
 # Words that stand in for a previously named entity. Deliberately conservative: only
 # unambiguous third-person references, so we never hijack a question that names its own
@@ -60,6 +61,7 @@ class Turn:
     tool: str
     focus: str | None = None
     nodes: tuple[str, ...] = ()
+    edges: tuple[tuple[str, str], ...] = ()
     answer: str = ""
     citations: tuple[str, ...] = ()
 
@@ -97,6 +99,24 @@ class ChatSession:
                     if len(out) >= limit:
                         return out
         return out
+
+    def touched_subgraph(self, max_nodes: int = 80, max_edges: int = 160) -> dict[str, list[Any]]:
+        """Cumulative deterministic ``:TOUCHED`` subgraph across turns (Ch. 9 Context Graph)."""
+        nodes: list[str] = []
+        seen_n: set[str] = set()
+        edges: list[list[str]] = []
+        seen_e: set[tuple[str, str]] = set()
+        for turn in self.turns:
+            for nid in turn.nodes:
+                if nid not in seen_n and len(nodes) < max_nodes:
+                    seen_n.add(nid)
+                    nodes.append(nid)
+            for s, t in turn.edges:
+                key = (s, t)
+                if key not in seen_e and len(edges) < max_edges:
+                    seen_e.add(key)
+                    edges.append([s, t])
+        return {"nodes": nodes, "edges": edges}
 
 
 @dataclass

@@ -337,6 +337,39 @@ RENDERER_CSS = """
     font-weight:600; font-size:13px; cursor:pointer; }
   #asksend:disabled { opacity:.5; cursor:default; }
 
+  /* 70% Upper Deterministic Q&A Graph / 30% Lower Q&A Chatbot layout */
+  #body.qa-mode #main { gap:6px; padding:10px 14px 0; }
+  #body.qa-mode #stats { gap:8px; }
+  #body.qa-mode .stat { padding:5px 11px; }
+  #body.qa-mode .stat .v { font-size:16px; }
+  #body.qa-mode #stage { flex:7 1 0%; min-height:220px; }
+  #splitbar { display:none; height:6px; flex:none; cursor:row-resize; border-radius:4px;
+    background:transparent; transition:background .15s; margin:-2px 0; }
+  #body.qa-mode #splitbar { display:block; }
+  #splitbar:hover, #splitbar.drag { background:var(--acc-soft); }
+  #body.qa-mode #ask { flex:3 1 0%; min-height:185px; height:auto; margin-bottom:10px; }
+  #body.qa-mode #ask.collapsed { flex:0 0 44px; height:44px; min-height:44px; }
+
+  /* Floating view-mode switcher + active Q&A banner on the upper graph stage */
+  #vgmode { position:absolute; top:10px; right:12px; z-index:6; display:none; gap:3px; padding:3px;
+    border-radius:11px; background:color-mix(in srgb,var(--panel) 92%,transparent);
+    border:1px solid var(--line); box-shadow:var(--shadow); }
+  #body.qa-mode #vgmode { display:flex; }
+  #vgmode .vgm { border:none; background:transparent; color:var(--fg2); font-size:11.5px;
+    font-weight:550; padding:4px 10px; border-radius:8px; cursor:pointer; font-family:inherit; }
+  #vgmode .vgm:hover { background:var(--line2); color:var(--fg); }
+  #vgmode .vgm.on { background:var(--acc); color:#fff; }
+  #vgmode .vgm:disabled { opacity:.4; cursor:default; }
+  #qabanner { position:absolute; top:46px; left:16px; z-index:5; display:none; align-items:center;
+    gap:8px; padding:5px 11px; border-radius:10px; max-width:65%; font-size:11.5px;
+    background:color-mix(in srgb,var(--panel) 90%,transparent); border:1px solid var(--line);
+    box-shadow:var(--shadow); color:var(--fg2); pointer-events:none; }
+  #qabanner.on { display:flex; }
+  #qabanner b { color:var(--fg); font-weight:600; overflow:hidden; text-overflow:ellipsis;
+    white-space:nowrap; }
+  #qabanner .qtag { font-size:10px; text-transform:uppercase; letter-spacing:.05em;
+    padding:1px 6px; border-radius:6px; background:var(--acc-soft); color:var(--acc); flex:none; }
+
   @media (max-width:920px) {
     #body { grid-template-columns:1fr; }
     aside { display:none; }
@@ -386,6 +419,12 @@ SKELETON_HTML = """
         <canvas id="c"></canvas>
         <div id="tip"></div>
         <div id="legend"></div>
+        <div id="vgmode">
+          <button type="button" class="vgm" id="vgm-qa" disabled title="show only the deterministic subgraph for the current Q&amp;A">Q&amp;A Subgraph</button>
+          <button type="button" class="vgm" id="vgm-trail" disabled title="show cumulative :TOUCHED entities across this session">Session Trail</button>
+          <button type="button" class="vgm on" id="vgm-full" title="show the full knowledge graph">Full Graph</button>
+        </div>
+        <div id="qabanner"></div>
         <div id="egobar"></div>
         <div id="note"></div>
         <div id="time">
@@ -395,6 +434,7 @@ SKELETON_HTML = """
         </div>
         <canvas id="minimap" title="overview — drag to pan"></canvas>
       </div>
+      <div id="splitbar" title="drag to resize graph / chat"></div>
       <div id="ask">
         <div id="askhead"><span class="dot"></span>Ask the graph<span class="chev">&#9662;</span></div>
         <div id="asklog"><div class="welcome">Ask a question in plain English — e.g. <em>&ldquo;how is Acme Corp connected to Delta Trust?&rdquo;</em> or <em>&ldquo;why does Acme matter?&rdquo;</em>. Answers are grounded in the graph, cited to the source, and highlighted on the canvas above.</div></div>
@@ -403,6 +443,9 @@ SKELETON_HTML = """
           <button id="save" title="download a graph.json snapshot of the current graph">&#128190;</button>
           <select id="asktool" title="which tool to use">
             <option value="auto">Auto</option>
+            <option value="local">Local search</option>
+            <option value="global">Global search</option>
+            <option value="drift">DRIFT search</option>
             <option value="narrate">Narrate (LLM)</option>
             <option value="reason">Reason</option>
             <option value="search">Search</option>
@@ -481,7 +524,9 @@ const S = { g:null, scale:1, tx:0, ty:0, hidden:new Set(), tags:new Set(TAGS),
   // v4.12+: collaboration overlay (sidecar, never graph.json). ann: node -> {status,note,author,
   // updated}; assign: node -> analyst; analyst: this console's declared identity; collabV: last
   // seen version (poll-sync); activity: recent change log; mineOnly: "assigned to me" filter.
-  ann:{}, assign:{}, analyst:'', collabV:-1, activity:[], mineOnly:false };
+  ann:{}, assign:{}, analyst:'', collabV:-1, activity:[], mineOnly:false,
+  // Q&A-driven deterministic subgraph & session trail view modes
+  viewMode:'full', qaSubgraph:null, trailSubgraph:null, qaQuery:'', qaTool:'' };
 const c = document.getElementById('c'), ctx = c.getContext('2d');
 const tip = document.getElementById('tip'), note = document.getElementById('note');
 const color = cid => PALETTE[((cid%PALETTE.length)+PALETTE.length)%PALETTE.length];
@@ -518,18 +563,39 @@ function cssv(name){ return getComputedStyle(document.documentElement).getProper
 
 function resize(){ const r = c.getBoundingClientRect(), d = devicePixelRatio||1;
   c.width = r.width*d; c.height = r.height*d; ctx.setTransform(d,0,0,d,0,0); draw(); }
+function posOf(n){
+  const sg = S.viewMode==='qa' ? S.qaSubgraph : S.viewMode==='trail' ? S.trailSubgraph : null;
+  if(sg && sg.pos && sg.pos[n.id]) return sg.pos[n.id];
+  return n;
+}
 function fit(){ if(!S.g||!S.g.nodes.length) return;
-  let xs=S.g.nodes.map(n=>n.x), ys=S.g.nodes.map(n=>n.y);
+  const pts=S.g.nodes.filter(visible); const use=pts.length?pts:S.g.nodes;
+  let xs=use.map(n=>posOf(n).x), ys=use.map(n=>posOf(n).y);
   const minx=Math.min(...xs),maxx=Math.max(...xs),miny=Math.min(...ys),maxy=Math.max(...ys);
   const r=c.getBoundingClientRect(), pad=70;
   const sx=(r.width-2*pad)/((maxx-minx)||1), sy=(r.height-2*pad)/((maxy-miny)||1);
   S.scale=Math.min(sx,sy,3); S.tx=r.width/2-((minx+maxx)/2)*S.scale;
   S.ty=r.height/2-((miny+maxy)/2)*S.scale; draw(); }
-const SX = n => n.x*S.scale + S.tx, SY = n => n.y*S.scale + S.ty;
+const SX = n => posOf(n).x*S.scale + S.tx, SY = n => posOf(n).y*S.scale + S.ty;
 // Radius rewards centrality AND connectivity, so a relation-bearing node is never a bare
 // 3.5px dot lost among the orphans (the "floating dots" complaint).
 const rad = n => 3.5 + Math.sqrt(n.pagerank)*46 + Math.min(6, (S.deg[n.id]||0)*1.1);
-function visible(n){ return !S.hidden.has(n.community); }
+function activeSubgraph(){ return S.viewMode==='qa' ? S.qaSubgraph : S.viewMode==='trail' ? S.trailSubgraph : null; }
+function visible(n){
+  if(S.hidden.has(n.community)) return false;
+  const sg=activeSubgraph();
+  if(sg && sg.nodeSet && !sg.nodeSet.has(n.id)) return false;
+  return true;
+}
+function edgeInView(e){
+  const sg=activeSubgraph();
+  if(!sg || !sg.nodeSet) return true;
+  if(!sg.nodeSet.has(e.source) || !sg.nodeSet.has(e.target)) return false;
+  if(sg.edgeSet && sg.edgeSet.size){
+    return sg.edgeSet.has(e.source+'>'+e.target) || sg.edgeSet.has(e.target+'>'+e.source);
+  }
+  return true;
+}
 function dim(n){ return (S.match && !S.match.has(n.id)); }
 // A degree-0 node in focus mode fades to the background — unless it's a current match,
 // selection, or path/ego pick, which always stay lit and clickable.
@@ -621,21 +687,23 @@ function draw(){
   const selColor = cssv('--fg')||'#111';
   if(S.grouped) drawGroups(labelColor);
   for(const e of S.g.edges){
-    if(!edgeShown(e)) continue;
+    if(!edgeShown(e) || !edgeInView(e)) continue;
     const a=byId[e.source], b=byId[e.target]; if(!a||!b||!visible(a)||!visible(b)) continue;
     const inPath = S.pathEdges.has(e.source+'>'+e.target)||S.pathEdges.has(e.target+'>'+e.source);
     const active = edgeActive(e);
+    const sgActive = S.viewMode!=='full';
     // Long-chord fade: an edge stretching far past the typical length reads as a line "just
     // passing through". Unless it's highlighted, fade it hard so structure stays legible.
-    const longChord = !inPath && S.edgeLenMed>0 &&
-      Math.hypot(a.x-b.x, a.y-b.y) > S.edgeLenMed*3.2;
-    let alpha = (dim(a)||dim(b)) ? 0.05 : (active ? 0.42 : 0.06);
+    const pa=posOf(a), pb=posOf(b);
+    const longChord = !inPath && !sgActive && S.edgeLenMed>0 &&
+      Math.hypot(pa.x-pb.x, pa.y-pb.y) > S.edgeLenMed*3.2;
+    let alpha = (dim(a)||dim(b)) ? 0.05 : (active ? (sgActive?0.62:0.42) : 0.06);
     if(longChord && !dim(a) && !dim(b)) alpha=Math.min(alpha,0.05);
     ctx.beginPath(); ctx.moveTo(SX(a),SY(a)); ctx.lineTo(SX(b),SY(b));
     ctx.strokeStyle = inPath?accent:('rgba('+ergb+','+alpha+')');
-    ctx.lineWidth = inPath?2.5:1; ctx.stroke();
-    // Label relation predicates on highlighted edges, or on every edge when zoomed in.
-    if(e.predicate && (inPath || S.scale>1.6) && !(dim(a)||dim(b))){
+    ctx.lineWidth = inPath?2.5:(sgActive?1.5:1); ctx.stroke();
+    // Label relation predicates on highlighted edges, in Q&A subgraph mode, or when zoomed in.
+    if(e.predicate && (inPath || sgActive || S.scale>1.6) && !(dim(a)||dim(b))){
       const mx=(SX(a)+SX(b))/2, my=(SY(a)+SY(b))/2;
       ctx.fillStyle=inPath?accent:labelColor; ctx.font='10px ui-sans-serif,system-ui';
       ctx.fillText(e.predicate.replace(/_/g,' ').slice(0,22), mx+3, my-3);
@@ -679,9 +747,9 @@ function draw(){
         ctx.fillStyle=labelColor; ctx.font='9px ui-sans-serif,system-ui';
         ctx.fillText('@'+who.slice(0,12), x+rr+4, y+rr+2); }
     }
-    // Always label the top-PageRank nodes (scan-at-a-glance); others only when zoomed in.
+    // Always label nodes in Q&A Subgraph / Trail mode, top-PageRank nodes, or when zoomed in.
     // Never label a dimmed/faded node.
-    if(!d && !faded && (S.topRank.has(n.id) || rr*S.scale>6)){
+    if(!d && !faded && (S.viewMode!=='full' || S.topRank.has(n.id) || rr*S.scale>6)){
       ctx.fillStyle=labelColor; ctx.font='11px ui-sans-serif,system-ui';
       ctx.fillText(n.name.slice(0,24), x+rr+4, y+3.5); }
   }
@@ -1307,8 +1375,60 @@ function addMsg(cls,html){ const log=document.getElementById('asklog');
   const w=log.querySelector('.welcome'); if(w) w.remove();
   const d=document.createElement('div'); d.className='msg '+cls; d.innerHTML=html;
   log.appendChild(d); log.scrollTop=log.scrollHeight; return d; }
+function buildSubgraphView(sg){
+  if(!sg || !sg.nodes || !sg.nodes.length) return null;
+  const nodes=sg.nodes.filter(id=>S.byId[id]);
+  if(!nodes.length) return null;
+  const nodeSet=new Set(nodes);
+  const edgeSet=new Set();
+  (sg.edges||[]).forEach(e=>{
+    const s=Array.isArray(e)?e[0]:e.source, t=Array.isArray(e)?e[1]:e.target;
+    if(s&&t) edgeSet.add(s+'>'+t);
+  });
+  // Deterministic seeded radial/concentric layout: seed entities in inner ring, 1-hop outer.
+  const seeds=(sg.seeds&&sg.seeds.length)?sg.seeds.filter(id=>nodeSet.has(id)):nodes.slice(0,Math.min(3,nodes.length));
+  const seedSet=new Set(seeds);
+  const outer=nodes.filter(id=>!seedSet.has(id));
+  const pos={};
+  if(seeds.length===1){ pos[seeds[0]]={x:0,y:0}; }
+  else {
+    const r0=Math.max(90, seeds.length*28);
+    seeds.forEach((id,i)=>{
+      const a=(2*Math.PI*i/seeds.length) - Math.PI/2;
+      pos[id]={x:Math.cos(a)*r0, y:Math.sin(a)*r0};
+    });
+  }
+  const r1=Math.max(210, outer.length*22);
+  outer.forEach((id,i)=>{
+    const a=(2*Math.PI*i/Math.max(1,outer.length)) - Math.PI/2;
+    pos[id]={x:Math.cos(a)*r1, y:Math.sin(a)*r1};
+  });
+  return { nodes, nodeSet, edgeSet, pos, edgeCount:edgeSet.size };
+}
+function setViewMode(mode){
+  if(mode==='qa' && !S.qaSubgraph) mode='full';
+  if(mode==='trail' && !S.trailSubgraph) mode='full';
+  S.viewMode=mode;
+  const bQa=document.getElementById('vgm-qa'), bTr=document.getElementById('vgm-trail'), bFl=document.getElementById('vgm-full');
+  if(bQa){ bQa.disabled=!S.qaSubgraph; bQa.classList.toggle('on',mode==='qa'); }
+  if(bTr){ bTr.disabled=!S.trailSubgraph; bTr.classList.toggle('on',mode==='trail'); }
+  if(bFl){ bFl.classList.toggle('on',mode==='full'); }
+  const ban=document.getElementById('qabanner');
+  if(ban){
+    if(mode==='qa' && S.qaSubgraph){
+      ban.innerHTML=`<span class="qtag">${esc(S.qaTool||'Q&A')}</span><b>${esc(S.qaQuery)}</b>`
+        +`<span class="mut">${S.qaSubgraph.nodes.length} nodes &middot; ${S.qaSubgraph.edgeCount} edges</span>`;
+      ban.classList.add('on');
+    } else if(mode==='trail' && S.trailSubgraph){
+      ban.innerHTML=`<span class="qtag">Session Trail</span><b>:TOUCHED context</b>`
+        +`<span class="mut">${S.trailSubgraph.nodes.length} nodes &middot; ${S.trailSubgraph.edgeCount} edges</span>`;
+      ban.classList.add('on');
+    } else { ban.classList.remove('on'); }
+  }
+  fit();
+}
 function fitNodes(ids){ const pts=(ids||[]).map(i=>S.byId[i]).filter(Boolean); if(!pts.length) return;
-  const xs=pts.map(n=>n.x), ys=pts.map(n=>n.y);
+  const xs=pts.map(n=>posOf(n).x), ys=pts.map(n=>posOf(n).y);
   const minx=Math.min(...xs),maxx=Math.max(...xs),miny=Math.min(...ys),maxy=Math.max(...ys);
   const r=c.getBoundingClientRect(), pad=90;
   const sx=(r.width-2*pad)/((maxx-minx)||1), sy=(r.height-2*pad)/((maxy-miny)||1);
@@ -1343,7 +1463,11 @@ async function ask(forced){
     bubble.innerHTML=`<div class="tooltag">${esc(ans.tool)}${nl}${conf}</div>${esc(ans.text)}`
       +chainHtml(ans.detail)+detailHtml(ans)+citeChips(ans.evidence)
       +routingHtml(ans.routing)+suggestChips(ans.suggestions);
+    S.qaQuery=q; S.qaTool=ans.tool;
+    S.qaSubgraph=buildSubgraphView(ans.subgraph);
+    S.trailSubgraph=buildSubgraphView(ans.session_trail);
     applyHighlight(ans.highlight, ans.tool);
+    if(S.qaSubgraph) setViewMode('qa'); else setViewMode('full');
   }catch(e){ bubble.innerHTML='<span style="color:var(--sup)">error: '+esc(e.message||e)+'</span>'; }
   asking=false; send.disabled=false; document.getElementById('asklog').scrollTop=1e9;
 }
@@ -1433,6 +1557,28 @@ function initAsk(){
   if(!dock) return;
   // `const TG` is a lexical global, not a window property — test the binding via typeof.
   if(typeof TG==='undefined' || typeof TG.chat!=='function'){ dock.style.display='none'; return; } // offline graph.html has no server
+  const bodyEl=document.getElementById('body');
+  if(bodyEl){ bodyEl.classList.add('qa-mode'); bodyEl.classList.add('solo'); }
+  const bQa=document.getElementById('vgm-qa'), bTr=document.getElementById('vgm-trail'), bFl=document.getElementById('vgm-full');
+  if(bQa) bQa.onclick=()=>setViewMode('qa');
+  if(bTr) bTr.onclick=()=>setViewMode('trail');
+  if(bFl) bFl.onclick=()=>setViewMode('full');
+  // Draggable splitter between upper ~70% graph stage and lower ~30% Q&A chat.
+  const sp=document.getElementById('splitbar'), st=document.getElementById('stage'), mn=document.getElementById('main');
+  if(sp && st && mn){
+    let drag=false;
+    sp.onmousedown=e=>{ drag=true; sp.classList.add('drag'); e.preventDefault(); };
+    window.addEventListener('mousemove',e=>{
+      if(!drag || dock.classList.contains('collapsed')) return;
+      const mr=mn.getBoundingClientRect();
+      const avail=mr.height - 60; if(avail<300) return;
+      const topH=Math.max(180, Math.min(avail-160, e.clientY - st.getBoundingClientRect().top));
+      const botH=Math.max(160, avail - topH);
+      st.style.flex='0 0 '+topH+'px'; dock.style.flex='0 0 '+botH+'px';
+      resize();
+    });
+    window.addEventListener('mouseup',()=>{ if(drag){ drag=false; sp.classList.remove('drag'); } });
+  }
   document.getElementById('askhead').onclick=()=>{ dock.classList.toggle('collapsed');
     setTimeout(()=>{ resize(); fit(); }, 200); };  // canvas buffer must follow the height change
   document.getElementById('asksend').onclick=()=>ask();

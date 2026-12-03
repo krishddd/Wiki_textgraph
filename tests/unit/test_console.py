@@ -264,3 +264,38 @@ def test_list_documents_empty_for_non_directory(tmp_path: Path) -> None:
     gj = tmp_path / "graph.json"
     gj.write_text("{}", encoding="utf-8")
     assert list_documents(gj) == []  # a snapshot has no editable corpus behind it
+
+
+def test_qa_subgraph_and_graphrag_modes(tmp_path: Path) -> None:
+    from textgraph.console.chat import answer
+    from textgraph.console.session import ChatSession
+
+    (tmp_path / "a.md").write_text(
+        "Acme Corp owns Beta Ltd. Beta Ltd transferred $50,000 to Gamma Holdings.",
+        encoding="utf-8",
+    )
+    eng = _engine(tmp_path)
+    sess = ChatSession()
+
+    # Deterministic Q&A subgraph is identical across repeated calls.
+    r1 = answer(eng, "Acme Corp", tool="local", session=sess).to_dict()
+    r2 = answer(eng, "Acme Corp", tool="local").to_dict()
+    assert r1["tool"] == "local"
+    assert r1["subgraph"] == r2["subgraph"]
+    assert r1["subgraph"]["nodes"]
+    assert r1["session_trail"]["nodes"]
+
+    # Global and DRIFT modes return valid grounded responses.
+    g = answer(eng, "main themes", tool="global", session=sess).to_dict()
+    assert g["tool"] == "global" and not g["abstained"]
+    d = answer(eng, "Acme Corp", tool="drift", session=sess).to_dict()
+    assert d["tool"] == "drift"
+    assert len(d["session_trail"]["nodes"]) >= len(r1["session_trail"]["nodes"])
+
+
+def test_console_page_has_70_30_qa_layout() -> None:
+    from textgraph.console.page import render_page
+
+    html = render_page()
+    for token in ("qa-mode", "splitbar", "vgmode", "qabanner", "buildSubgraphView"):
+        assert token in html

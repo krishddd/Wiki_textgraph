@@ -21,6 +21,9 @@ from dataclasses import dataclass
 # The tools a query can route to (also the chat's chips / an agent's action space).
 TOOLS = (
     "auto",
+    "local",
+    "global",
+    "drift",
     "reason",
     "narrate",
     "search",
@@ -58,6 +61,9 @@ STRATEGY: dict[str, str] = {
     "communities": "graph-analytics",  # precomputed clusters
     "stats": "graph-analytics",  # aggregate counts
     "search": "hybrid-lexical-graph",  # BM25 + Personalized PageRank + RRF
+    "local": "hybrid-lexical-graph",  # entity match + 1-hop neighborhood + cited claims (Ch. 10)
+    "global": "graph-analytics",  # cross-community thematic summary (Ch. 10)
+    "drift": "hybrid-multi-tool",  # community-guided local traversal (Ch. 10)
     "reason": "hybrid-multi-tool",  # Graph-of-Thoughts over several of the above
     "narrate": "hybrid-multi-tool",  # opt-in LLM answer grounded on retrieved evidence
 }
@@ -135,6 +141,14 @@ def classify_query(question: str, forced: str = "auto") -> str:
         return "trace" if any(cue in low for cue in _TRACE_CUES) else "decisions"
     if "communit" in low or "cluster" in low or "topic" in low:
         return "communities"
+    if (
+        "main theme" in low
+        or "overall theme" in low
+        or "across all" in low
+        or "summarize everything" in low
+        or "big picture" in low
+    ):
+        return "global"
     if low.startswith("stats") or "how many" in low or low.startswith("count"):
         return "stats"
     return "reason"
@@ -148,6 +162,9 @@ def route(question: str, forced: str = "auto") -> RoutePlan:
         reason = f"caller forced tool={forced}"
     else:
         reason = {
+            "local": "entity-anchored 1-hop neighborhood search",
+            "global": "asks for corpus-wide themes across communities",
+            "drift": "community-guided local entity traversal",
             "gql": "looks like a declarative graph query",
             "path": "asks how two entities connect (multi-hop traversal)",
             "why": "asks for justification/claims about one entity",

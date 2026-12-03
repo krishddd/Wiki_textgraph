@@ -68,6 +68,10 @@ class ChatAnswer:
     # rather than templated deterministically. The frontend flags it so prose is never mistaken
     # for a re-verifiable fact — the citations underneath it still are.
     narrated: bool = False
+    # Deterministic Q&A subgraph (seed entities + connecting/1-hop edges) and cumulative
+    # session-touched trail, so the upper 70% canvas can render a focused visual per Q&A.
+    subgraph: dict[str, Any] = field(default_factory=dict)
+    session_trail: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -76,6 +80,8 @@ class ChatAnswer:
             "focus": self.focus,
             "evidence": [c.to_dict() for c in self.evidence],
             "highlight": {"nodes": self.highlight_nodes, "edges": self.highlight_edges},
+            "subgraph": self.subgraph,
+            "session_trail": self.session_trail,
             "detail": self.detail,
             "confidence": round(self.confidence, 3),
             "abstained": self.abstained,
@@ -162,8 +168,17 @@ def answer(
     # terse, templated summary. When an LLM endpoint is configured, recompose it as grounded prose
     # over the same cited evidence — keeping the graph highlights, marking it GENERATED. The default
     # stays deterministic when no LLM is set, so the offline moat is untouched.
-    if tool == "auto" and ans.tool in ("reason", "search") and not ans.abstained:
+    if (
+        tool == "auto"
+        and ans.tool in ("reason", "search", "local", "global", "drift")
+        and not ans.abstained
+    ):
         _narrate_over(engine, routed_q, ans)
+
+    if not ans.abstained:
+        ans.subgraph = _build_qa_subgraph(engine, ans)
+        if not ans.highlight_edges and ans.subgraph.get("edges"):
+            ans.highlight_edges = [[e["source"], e["target"]] for e in ans.subgraph["edges"]]
 
     # Routing inspector: how this answer was produced (shown collapsibly in the dock).
     ans.routing = {
@@ -172,6 +187,8 @@ def answer(
         "focus": engine._name(ans.focus) if ans.focus else None,
         "rewritten": follow.resolved,
         "question": routed_q if routed_q != q else None,
+        "subgraph_nodes": len(ans.subgraph.get("nodes", [])) if ans.subgraph else 0,
+        "subgraph_edges": len(ans.subgraph.get("edges", [])) if ans.subgraph else 0,
     }
     from textgraph.console.suggest import suggest  # local: suggest imports ChatAnswer
 
@@ -182,11 +199,13 @@ def answer(
                 question=q,
                 tool=ans.tool,
                 focus=ans.focus,
-                nodes=tuple(ans.highlight_nodes),
+                nodes=tuple(ans.subgraph.get("nodes") or ans.highlight_nodes),
+                edges=tuple((e[0], e[1]) for e in ans.highlight_edges if len(e) >= 2),
                 answer=ans.text,
                 citations=tuple(c.ref() for c in ans.evidence),
             )
         )
+        ans.session_trail = session.touched_subgraph()
     return ans
 
 
@@ -230,6 +249,12 @@ def _dispatch(
         return _communities(engine)
     if chosen == "stats":
         return _stats(engine)
+    if chosen == "local":
+        return _local_search(engine, q, focus)
+    if chosen == "global":
+        return _global_search(engine, q)
+    if chosen == "drift":
+        return _drift_search(engine, q, focus)
     if chosen == "search":
         return _search(engine, q)
     return _reason(engine, q, mode)
@@ -763,4 +788,175 @@ def _gql(engine: QueryEngine, q: str) -> ChatAnswer:
         text=text,
         tool="gql",
         detail=[{"columns": res.columns, "rows": [[str(v) for v in r] for r in rows]}],
+    )
+
+
+def _build_qa_subgraph(
+    engine: QueryEngine, ans: ChatAnswer, *, max_nodes: int = 40, max_edges: int = 80
+) -> dict[str, Any]:
+    """Deterministically project the active Q&A subgraph for the upper 70% canvas."""
+    seeds: list[str] = []
+    if ans.focus and ans.focus in engine._node:
+        seeds.append(ans.focus)
+    for nid in ans.highlight_nodes:
+        if nid in engine._node and nid not in seeds:
+            seeds.append(nid)
+
+    nodes: list[str] = list(seeds[:max_nodes])
+    node_set: set[str] = set(nodes)
+    edges: list[dict[str, str]] = []
+    seen_edges: set[tuple[str, str, str]] = set()
+
+    def _add_edge(s: str, t: str, pred: str) -> None:
+        if len(edges) >= max_edges or s not in engine._node or t not in engine._node:
+            return
+        key = (s, t, pred)
+        if key in seen_edges:
+            return
+        seen_edges.add(key)
+        edges.append({"source": s, "target": t, "predicate": pred})
+
+    # Keep explicit path/highlight edges first.
+    pred_lookup: dict[tuple[str, str], str] = {}
+    for e in engine._edges:
+        pred_lookup.setdefault((e.subject, e.object), e.predicate)
+        pred_lookup.setdefault((e.object, e.subject), e.predicate)
+
+    for pair in ans.highlight_edges:
+        if len(pair) >= 2:
+            s, t = pair[0], pair[1]
+            if s not in node_set and len(nodes) < max_nodes:
+                node_set.add(s)
+                nodes.append(s)
+            if t not in node_set and len(nodes) < max_nodes:
+                node_set.add(t)
+                nodes.append(t)
+            _add_edge(s, t, pred_lookup.get((s, t), "RELATED_TO"))
+
+    # Add edges connecting the seed nodes, and expand 1-hop around top seeds when sparse.
+    seed_set = set(seeds)
+    for e in engine._edges:
+        if e.subject in node_set and e.object in node_set:
+            _add_edge(e.subject, e.object, e.predicate)
+    if len(nodes) < 16 and seeds:
+        for e in engine._edges:
+            if len(nodes) >= max_nodes or len(edges) >= max_edges:
+                break
+            if e.subject in seed_set or e.object in seed_set:
+                other = e.object if e.subject in seed_set else e.subject
+                if other not in engine._entity_ids and other not in node_set:
+                    continue
+                if other not in node_set and len(nodes) < max_nodes:
+                    node_set.add(other)
+                    nodes.append(other)
+                if e.subject in node_set and e.object in node_set:
+                    _add_edge(e.subject, e.object, e.predicate)
+
+    return {"nodes": nodes, "edges": edges, "seeds": seeds[:8]}
+
+
+def _local_search(engine: QueryEngine, q: str, focus: str | None) -> ChatAnswer:
+    """Book Ch. 10 Local Search: seed entities + 1-hop neighborhood + cited claims."""
+    res = engine.search(q, k=6)
+    ents = [h for h in res.hits if h.kind == "entity"]
+    seed_ids = [h.node_id for h in ents[:4]]
+    if not seed_ids and focus and focus in engine._entity_ids:
+        seed_ids = [focus]
+    hi_nodes: list[str] = list(seed_ids)
+    hi_edges: list[list[str]] = []
+    evidence: list[Citation] = [c for h in res.hits for c in h.citations]
+    detail: list[dict[str, Any]] = []
+    rel_snippets: list[str] = []
+
+    for sid in seed_ids[:3]:
+        nb = engine.neighbors(sid, k=6)
+        sname = engine._name(sid)
+        for n in nb.neighbors[:4]:
+            if n.other_id not in hi_nodes:
+                hi_nodes.append(n.other_id)
+            hi_edges.append([sid, n.other_id])
+            evidence.extend(n.citations)
+            rel_snippets.append(f"{sname} {n.predicate} {n.other_name}")
+            detail.append(
+                {
+                    "subject": sname,
+                    "predicate": n.predicate,
+                    "object": n.other_name,
+                    "evidence": [c.to_dict() for c in n.citations],
+                }
+            )
+
+    if not seed_ids and not evidence:
+        return ChatAnswer(text=f'No local entities matched "{q}".', tool="local")
+    names = ", ".join(engine._name(s) for s in seed_ids[:4])
+    summary = "; ".join(rel_snippets[:5])
+    text = f"Local subgraph around {names}: {summary}." if summary else f"Local entities: {names}."
+    return ChatAnswer(
+        text=text,
+        tool="local",
+        focus=seed_ids[0] if seed_ids else None,
+        evidence=evidence,
+        highlight_nodes=hi_nodes,
+        highlight_edges=hi_edges,
+        detail=detail,
+    )
+
+
+def _global_search(engine: QueryEngine, q: str) -> ChatAnswer:
+    """Book Ch. 10 Global Search: thematic synthesis across graph communities."""
+    comm_res = engine.communities()
+    q_tokens = {w.lower() for w in q.split() if len(w) > 2}
+    scored: list[tuple[int, Any]] = []
+    for c in comm_res.communities:
+        hay = " ".join([c.label or "", *c.members]).lower()
+        score = sum(1 for t in q_tokens if t in hay)
+        scored.append((score, c))
+    scored.sort(key=lambda item: (-item[0], -item[1].size))
+    top_comms = [c for _, c in scored[:5]]
+
+    hi_nodes: list[str] = []
+    evidence: list[Citation] = []
+    detail: list[dict[str, Any]] = []
+    for c in top_comms:
+        detail.append({"label": c.label, "size": c.size, "members": c.members[:10]})
+        for m in c.members[:3]:
+            rid = engine.resolve(m)
+            if rid and rid not in hi_nodes:
+                hi_nodes.append(rid)
+                why_res = engine.why(rid)
+                for cl in why_res.claims[:2]:
+                    evidence.extend(cl.citations)
+
+    if not top_comms:
+        return ChatAnswer(text="No communities detected in this graph.", tool="global")
+    labels = "; ".join(f"{c.label or '#' + str(c.community_id)} ({c.size})" for c in top_comms)
+    text = f"Global view across {len(comm_res.communities)} communities — top themes: {labels}."
+    return ChatAnswer(
+        text=text,
+        tool="global",
+        focus=hi_nodes[0] if hi_nodes else None,
+        evidence=evidence,
+        highlight_nodes=hi_nodes,
+        detail=detail,
+    )
+
+
+def _drift_search(engine: QueryEngine, q: str, focus: str | None) -> ChatAnswer:
+    """Book Ch. 10 DRIFT Search: community-guided local entity traversal."""
+    g_ans = _global_search(engine, q)
+    l_ans = _local_search(engine, q, focus or g_ans.focus)
+    hi_nodes: list[str] = []
+    for nid in l_ans.highlight_nodes + g_ans.highlight_nodes:
+        if nid not in hi_nodes:
+            hi_nodes.append(nid)
+    evidence = list(l_ans.evidence) + [c for c in g_ans.evidence if c not in l_ans.evidence]
+    text = f"{g_ans.text} {l_ans.text}".strip()
+    return ChatAnswer(
+        text=text,
+        tool="drift",
+        focus=l_ans.focus or g_ans.focus,
+        evidence=evidence,
+        highlight_nodes=hi_nodes,
+        highlight_edges=list(l_ans.highlight_edges),
+        detail=l_ans.detail + g_ans.detail,
     )

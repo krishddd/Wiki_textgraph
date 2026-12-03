@@ -15,7 +15,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 # Tools whose answer is a factual claim and therefore must be grounded to be trusted.
-_FACTUAL = frozenset({"search", "why", "path", "neighbors", "timeline", "reason"})
+_FACTUAL = frozenset({"search", "why", "path", "neighbors", "timeline", "reason", "local", "drift"})
 # Below this confidence a factual answer is not worth asserting.
 _ABSTAIN_BELOW = 0.25
 
