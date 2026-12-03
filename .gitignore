@@ -33,3 +33,6 @@ textgraph-out/
 # Large binary research docs (host outside git — they cause GitHub 504s)
 TextGraph_Engineering_Blueprint.pdf
 TextGraph Architecture Gap Analysis.docx
+early-release-oreilly-graphrag-definitive-guide.pdf
+/_demo/
+/site/

@@ -6,6 +6,14 @@ to Semantic Versioning.
 
 ## [Unreleased]
 
+## [6.0.0] - 2026-12-03
+
+### Added — 70/30 Q&A Chatbot + Deterministic Subgraph Studio & GraphRAG Modes
+- **70% Upper Deterministic Q&A Graph / 30% Lower Q&A Chatbot (`textgraph console`).** The live console now defaults to a 70/30 split with a draggable `#splitbar`, a floating view-mode switcher (**Q&A Subgraph**, **Session Trail**, **Full Graph**), and an active `#qabanner` showing the query, retrieval tool, node/edge counts, and a **`+1 hop`** expand button (`textgraph/console/renderer.py`). Offline `graph.html` exports stay untouched as a full-screen graph explorer.
+- **Deterministic seeded Q&A subgraph layout.** Each `ChatAnswer` projects a deterministic `subgraph` (`nodes`, `edges`, `seeds`) arranged in a reproducible concentric layout (zero RNG), with amber seed rings and tag-aware edge styling (`STRUCTURAL`/`EXTRACTED` solid, `INFERRED` dashed, `GENERATED` dotted).
+- **Local, Global, and DRIFT GraphRAG retrieval modes.** Added `local` (seed entities + 1-hop neighborhood + cited claims), `global` (per-community cited thematic summaries), and `drift` (community-guided local traversal) to `textgraph/l8_retrieval/routing.py`, `textgraph/l8_retrieval/grounding.py`, and `textgraph/console/chat.py`.
+- **Cumulative `:TOUCHED` Session Trail.** `ChatSession.touched_subgraph()` (`textgraph/console/session.py`) tracks nodes and edges touched across conversation turns so analysts can switch between the current Q&A Subgraph, the cumulative Session Trail, and the Full Graph.
+
 ## [5.5.0] - 2026-08-21
 
 ### Added — an ontology contract for the opt-in LLM extractor (schema-guided extraction)
