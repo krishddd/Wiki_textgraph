@@ -170,7 +170,7 @@ def answer(
     # stays deterministic when no LLM is set, so the offline moat is untouched.
     if (
         tool == "auto"
-        and ans.tool in ("reason", "search", "local", "global", "drift")
+        and ans.tool in ("reason", "search", "local", "global", "drift", "why", "neighbors", "path")
         and not ans.abstained
     ):
         _narrate_over(engine, routed_q, ans)
@@ -610,8 +610,13 @@ def _narrate_over(engine: QueryEngine, q: str, base: ChatAnswer) -> None:
     client = resolve_client(Config())
     if client is None:
         return
-    res = engine.search(q, k=6)
-    passages = [(h.snippet, list(h.citations)) for h in res.hits if h.snippet]
+    res = engine.search(q, k=10)
+    passages: list[tuple[str, list[Citation]]] = [
+        (h.snippet, list(h.citations)) for h in res.hits if h.snippet
+    ]
+    # Augment with the retrieved graph summary + citations when passage snippets are sparse.
+    if base.text and base.evidence:
+        passages.insert(0, (base.text, list(base.evidence[:6])))
     if not passages:
         return
     composed = _compose(client, q, passages)
@@ -620,7 +625,11 @@ def _narrate_over(engine: QueryEngine, q: str, base: ChatAnswer) -> None:
     base.text = composed.text
     base.narrated = True
     if composed.citations:
-        base.evidence = list(composed.citations)
+        seen = {(c.doc_id, c.start, c.end) for c in base.evidence}
+        for c in composed.citations:
+            if (c.doc_id, c.start, c.end) not in seen:
+                base.evidence.append(c)
+                seen.add((c.doc_id, c.start, c.end))
 
 
 def _narrate(engine: QueryEngine, q: str) -> ChatAnswer:

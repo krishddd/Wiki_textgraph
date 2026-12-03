@@ -18,6 +18,7 @@ import threading
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 from textgraph.console.annotations import AnnotationStore
@@ -33,6 +34,28 @@ def _now() -> str:
     return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def _resolve_console_embedder() -> Any:
+    """Attach a dense embedder when EMBED_MODEL / TEXTGRAPH_EMBED_MODEL is set in env."""
+    import os
+
+    model = os.environ.get("TEXTGRAPH_EMBED_MODEL") or os.environ.get("EMBED_MODEL") or ""
+    base_url = (
+        os.environ.get("TEXTGRAPH_EMBED_BASE_URL")
+        or os.environ.get("EMBED_BASE_URL")
+        or os.environ.get("TEXTGRAPH_LLM_BASE_URL")
+        or os.environ.get("MODEL_BASE_URL")
+        or ""
+    )
+    if not (model and base_url):
+        return None
+    from textgraph.core.config import Config
+    from textgraph.l8_retrieval.dense import resolve_text_embedder
+
+    return resolve_text_embedder(
+        Config(embed_backend="openai", embed_base_url=base_url, embed_model=model)
+    )
+
+
 def build_engine(source: str | Path) -> QueryEngine:
     """Build a QueryEngine from a corpus dir, a ``.duckdb`` file, or a built ``graph.json``.
 
@@ -41,6 +64,7 @@ def build_engine(source: str | Path) -> QueryEngine:
     (``build --llm-extract``) shows all its relations in the UI, instead of the console
     silently rebuilding with the deterministic default.
     """
+    embedder = _resolve_console_embedder()
     path = Path(source)
     if path.is_dir() and (path / "graph.json").is_file():
         path = path / "graph.json"  # a build-output dir -> serve its graph.json
@@ -48,16 +72,16 @@ def build_engine(source: str | Path) -> QueryEngine:
         from textgraph.l9_artifacts.graph_json import load_graph_json
 
         nodes, edges = load_graph_json(path)
-        return QueryEngine(nodes, edges)
+        return QueryEngine(nodes, edges, text_embedder=embedder)
     if path.is_file() and path.suffix == ".duckdb":
         from textgraph.store.duckdb_store import load_graph
 
         nodes, edges = load_graph(path)
-        return QueryEngine(nodes, edges)
+        return QueryEngine(nodes, edges, text_embedder=embedder)
     from textgraph.pipeline import build
 
     result = build(path)
-    return QueryEngine(result.nodes, result.edges)
+    return QueryEngine(result.nodes, result.edges, text_embedder=embedder)
 
 
 @dataclass

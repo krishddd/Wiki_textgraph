@@ -340,18 +340,21 @@ RENDERER_CSS = """
     font-weight:600; font-size:13px; cursor:pointer; }
   #asksend:disabled { opacity:.5; cursor:default; }
 
-  /* 70% Upper Deterministic Q&A Graph / 30% Lower Q&A Chatbot layout */
-  #body.qa-mode #main { gap:6px; padding:10px 14px 0; }
+  /* Left Graph (~64%) | Right Chatbot (~36%) IDE-style split layout */
+  #stagecol { display:flex; flex-direction:column; flex:1; min-width:0; min-height:0; gap:10px; }
+  #body.qa-mode #main { flex-direction:row; gap:0; padding:10px 14px 12px; }
+  #body.qa-mode #stagecol { flex:64 1 0%; min-width:320px; gap:8px; }
   #body.qa-mode #stats { gap:8px; }
   #body.qa-mode .stat { padding:5px 11px; }
   #body.qa-mode .stat .v { font-size:16px; }
-  #body.qa-mode #stage { flex:7 1 0%; min-height:220px; }
-  #splitbar { display:none; height:6px; flex:none; cursor:row-resize; border-radius:4px;
-    background:transparent; transition:background .15s; margin:-2px 0; }
+  #body.qa-mode #stage { flex:1; min-height:220px; }
+  #splitbar { display:none; width:8px; flex:none; cursor:col-resize; border-radius:4px;
+    background:transparent; transition:background .15s; margin:0 2px; }
   #body.qa-mode #splitbar { display:block; }
   #splitbar:hover, #splitbar.drag { background:var(--acc-soft); }
-  #body.qa-mode #ask { flex:3 1 0%; min-height:185px; height:auto; margin-bottom:10px; }
-  #body.qa-mode #ask.collapsed { flex:0 0 44px; height:44px; min-height:44px; }
+  #body.qa-mode #ask { flex:36 1 0%; min-width:320px; height:100%; margin-bottom:0; }
+  #body.qa-mode #ask.collapsed { flex:0 0 44px; width:44px; min-width:44px; height:100%; }
+  #body.qa-mode #ask.collapsed #askhead { writing-mode:vertical-rl; padding:14px 10px; border-bottom:none; }
 
   /* Floating view-mode switcher + active Q&A banner on the upper graph stage */
   #vgmode { position:absolute; top:10px; right:12px; z-index:6; display:flex; gap:3px; padding:3px;
@@ -421,6 +424,7 @@ SKELETON_HTML = """
   </header>
   <div id="body">
     <div id="main">
+      <div id="stagecol">
       <div id="stats"></div>
       <div id="stage">
         <canvas id="c"></canvas>
@@ -441,10 +445,11 @@ SKELETON_HTML = """
         </div>
         <canvas id="minimap" title="overview — drag to pan"></canvas>
       </div>
+      </div>
       <div id="splitbar" title="drag to resize graph / chat"></div>
       <div id="ask">
         <div id="askhead"><span class="dot"></span>GraphRAG Q&amp;A<span class="chev">&#9662;</span></div>
-        <div id="asklog"><div class="welcome">Ask a question in plain English — the upper 70% canvas projects the deterministic subgraph &amp; cited evidence for each answer.<div class="welcome-prompts"><button type="button" class="wprompt" data-q="main themes">Main themes</button><button type="button" class="wprompt" data-q="how is Acme Corp connected to Delta Trust?">Acme Corp &rarr; Delta Trust</button><button type="button" class="wprompt" data-q="why does Omega Bank matter?">Why Omega Bank?</button></div></div></div>
+        <div id="asklog"><div class="welcome">Ask a question — the left graph projects the deterministic derivation DAG while the retriever + embeddings + LLM synthesize a cited answer.<div class="welcome-prompts"><button type="button" class="wprompt" data-q="main themes">Main themes</button></div></div></div>
         <div id="askbar">
           <label id="attach" title="Attach files to the graph"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21.4 11.1l-9.2 9.2a5.5 5.5 0 0 1-7.8-7.8l9.2-9.2a3.7 3.7 0 0 1 5.2 5.2l-9.2 9.2a1.8 1.8 0 0 1-2.6-2.6l8.5-8.5"/></svg><input type="file" id="attachin" multiple hidden></label>
           <button id="save" title="Download graph.json snapshot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg></button>
@@ -1724,18 +1729,18 @@ function initAsk(){
       +`<button type="button" class="wprompt" data-q="${esc(q2)}">Why ${esc(top[0].name)}?</button>`;
   }
   seedInitialDag('Focal');
-  // Draggable splitter between upper ~70% graph stage and lower ~30% Q&A chat.
-  const sp=document.getElementById('splitbar'), st=document.getElementById('stage'), mn=document.getElementById('main');
-  if(sp && st && mn){
+  // Draggable vertical splitter between Left Graph (~64%) and Right Q&A Chat (~36%).
+  const sp=document.getElementById('splitbar'), sc=document.getElementById('stagecol'), mn=document.getElementById('main');
+  if(sp && sc && mn){
     let drag=false;
     sp.onmousedown=e=>{ drag=true; sp.classList.add('drag'); e.preventDefault(); };
     window.addEventListener('mousemove',e=>{
       if(!drag || dock.classList.contains('collapsed')) return;
       const mr=mn.getBoundingClientRect();
-      const avail=mr.height - 60; if(avail<300) return;
-      const topH=Math.max(180, Math.min(avail-160, e.clientY - st.getBoundingClientRect().top));
-      const botH=Math.max(160, avail - topH);
-      st.style.flex='0 0 '+topH+'px'; dock.style.flex='0 0 '+botH+'px';
+      const avail=mr.width - 40; if(avail<640) return;
+      const leftW=Math.max(320, Math.min(avail-320, e.clientX - sc.getBoundingClientRect().left));
+      const rightW=Math.max(320, avail - leftW);
+      sc.style.flex='0 0 '+leftW+'px'; dock.style.flex='0 0 '+rightW+'px';
       resize();
     });
     window.addEventListener('mouseup',()=>{ if(drag){ drag=false; sp.classList.remove('drag'); } });
