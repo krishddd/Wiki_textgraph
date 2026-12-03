@@ -375,7 +375,8 @@ RENDERER_CSS = """
   #qabanner .hopbtn { border:1px solid var(--line); background:var(--card); color:var(--fg);
     border-radius:7px; padding:2px 8px; font-size:11px; font-weight:600; cursor:pointer;
     font-family:inherit; flex:none; }
-  #qabanner .hopbtn:hover { border-color:var(--acc); color:var(--acc); }
+  #qabanner .hopbtn:hover, #qabanner .hopbtn.on { border-color:var(--acc); color:var(--acc); background:var(--acc-soft); }
+  #qabanner .qasep { width:1px; height:14px; background:var(--line); flex:none; }
 
   @media (max-width:920px) {
     #body { grid-template-columns:1fr; }
@@ -532,8 +533,9 @@ const S = { g:null, scale:1, tx:0, ty:0, hidden:new Set(), tags:new Set(TAGS),
   // updated}; assign: node -> analyst; analyst: this console's declared identity; collabV: last
   // seen version (poll-sync); activity: recent change log; mineOnly: "assigned to me" filter.
   ann:{}, assign:{}, analyst:'', collabV:-1, activity:[], mineOnly:false,
-  // Q&A-driven deterministic subgraph & session trail view modes
-  viewMode:'full', qaSubgraph:null, trailSubgraph:null, qaQuery:'', qaTool:'' };
+  // Q&A-driven deterministic subgraph & session trail view modes (progressive disclosure)
+  viewMode:'full', qaSubgraph:null, rawQaSubgraph:null, trailSubgraph:null, qaQuery:'', qaTool:'',
+  qaLayout:'dag', qaLimit:12, hover:null };
 const c = document.getElementById('c'), ctx = c.getContext('2d');
 const tip = document.getElementById('tip'), note = document.getElementById('note');
 const color = cid => PALETTE[((cid%PALETTE.length)+PALETTE.length)%PALETTE.length];
@@ -693,26 +695,35 @@ function draw(){
   const labelColor = cssv('--canvas-label')||'#334'; const accent = cssv('--acc')||'#4f6bff';
   const selColor = cssv('--fg')||'#111';
   if(S.grouped) drawGroups(labelColor);
+  const sgActive = S.viewMode!=='full';
+  // Count visible edges first: if >15, hide predicate labels by default (show on hover/select only).
+  let visEdgeCount=0;
+  for(const e of S.g.edges){
+    if(!edgeShown(e)||!edgeInView(e)) continue;
+    const a=byId[e.source], b=byId[e.target];
+    if(a&&b&&visible(a)&&visible(b)) visEdgeCount++;
+  }
+  const hoverOrSel = new Set([S.hover, S.sel&&S.sel.id].filter(Boolean));
   for(const e of S.g.edges){
     if(!edgeShown(e) || !edgeInView(e)) continue;
     const a=byId[e.source], b=byId[e.target]; if(!a||!b||!visible(a)||!visible(b)) continue;
     const inPath = S.pathEdges.has(e.source+'>'+e.target)||S.pathEdges.has(e.target+'>'+e.source);
+    const isFocusedEdge = hoverOrSel.has(e.source) || hoverOrSel.has(e.target);
     const active = edgeActive(e);
-    const sgActive = S.viewMode!=='full';
     // Long-chord fade: an edge stretching far past the typical length reads as a line "just
     // passing through". Unless it's highlighted, fade it hard so structure stays legible.
     const pa=posOf(a), pb=posOf(b);
     const longChord = !inPath && !sgActive && S.edgeLenMed>0 &&
       Math.hypot(pa.x-pb.x, pa.y-pb.y) > S.edgeLenMed*3.2;
-    let alpha = (dim(a)||dim(b)) ? 0.08 : (active ? (sgActive?0.85:0.42) : 0.10);
+    let alpha = (dim(a)||dim(b)) ? 0.08 : (isFocusedEdge ? 0.95 : (active ? (sgActive?0.72:0.42) : 0.10));
     if(longChord && !dim(a) && !dim(b)) alpha=Math.min(alpha,0.12);
     ctx.save();
     if(sgActive && e.tag==='INFERRED'){ ctx.setLineDash([5,4]); }
     else if(sgActive && e.tag==='GENERATED'){ ctx.setLineDash([2,3]); }
     const x1=SX(a), y1=SY(a), x2=SX(b), y2=SY(b);
     ctx.beginPath(); ctx.moveTo(x1,y1); ctx.lineTo(x2,y2);
-    ctx.strokeStyle = inPath?accent:(sgActive&&e.tag==='GENERATED'?'#c98bd6':sgActive&&e.tag==='INFERRED'?'#f59e42':('rgba('+ergb+','+alpha+')'));
-    ctx.lineWidth = inPath?2.6:(sgActive?1.8:1.2); ctx.stroke();
+    ctx.strokeStyle = (inPath||isFocusedEdge)?accent:(sgActive&&e.tag==='GENERATED'?'#c98bd6':sgActive&&e.tag==='INFERRED'?'#f59e42':('rgba('+ergb+','+alpha+')'));
+    ctx.lineWidth = (inPath||isFocusedEdge)?2.5:(sgActive?1.6:1.2); ctx.stroke();
     // Directional arrowhead in Q&A / Path modes so relation direction is immediately clear.
     if((inPath || sgActive) && !(dim(a)||dim(b))){
       const ang=Math.atan2(y2-y1, x2-x1), r2=rad(b)+3;
@@ -724,12 +735,22 @@ function draw(){
       ctx.closePath(); ctx.fill();
     }
     ctx.restore();
-    // Label relation predicates on highlighted edges, in Q&A subgraph mode, or when zoomed in.
-    if(e.predicate && (inPath || sgActive || S.scale>1.6) && !(dim(a)||dim(b))){
-      const mx=(SX(a)+SX(b))/2, my=(SY(a)+SY(b))/2;
-      ctx.fillStyle=inPath?accent:labelColor; ctx.font='10px ui-sans-serif,system-ui';
+    // Anti-clutter: if >15 edges, show predicate labels ONLY on hover/selection/path.
+    const showPred = (visEdgeCount<=15 && (inPath || sgActive || S.scale>1.6)) || isFocusedEdge || inPath;
+    if(e.predicate && showPred && !(dim(a)||dim(b))){
+      const mx=(x1+x2)/2, my=(y1+y2)/2;
+      ctx.fillStyle=(inPath||isFocusedEdge)?accent:labelColor; ctx.font='10px ui-sans-serif,system-ui';
       ctx.fillText(e.predicate.replace(/_/g,' ').slice(0,22), mx+3, my-3);
     }
+  }
+  // Draw column headers in Left-to-Right DAG mode
+  if(S.viewMode==='qa' && S.qaLayout==='dag' && S.qaSubgraph && S.qaSubgraph.cols){
+    ctx.save(); ctx.font='600 10px ui-sans-serif,system-ui'; ctx.fillStyle=cssv('--mut')||'#8691a8';
+    for(const col of S.qaSubgraph.cols){
+      const cx=col.x*S.scale+S.tx, cy=col.topY*S.scale+S.ty - 24;
+      ctx.fillText(col.label, cx-34, cy);
+    }
+    ctx.restore();
   }
   // Predicted "candidate" links — dashed, in the support colour, since they don't exist yet.
   if(S.predEdges&&S.predEdges.size){ const sup=cssv('--sup')||'#e0555b';
@@ -879,6 +900,8 @@ addEventListener('mousemove',e=>{
     S.tx=drag.tx+(e.clientX-drag.x); S.ty=drag.ty+(e.clientY-drag.y); draw(); return; }
   if(mx<0||my<0||mx>r.width||my>r.height){ tip.style.display='none'; return; }
   const n=hit(mx,my);
+  const hid=n?n.id:null;
+  if(S.hover!==hid){ S.hover=hid; draw(); }
   if(n){ tip.style.display='block'; tip.style.left=(mx+14)+'px'; tip.style.top=(my+8)+'px';
     tip.innerHTML=`<b>${esc(n.name)}</b>${n.community_label?' · '+esc(n.community_label):''}`; c.style.cursor='pointer'; }
   else { tip.style.display='none'; c.style.cursor=drag?'grabbing':'grab'; } });
@@ -954,6 +977,12 @@ function onPick(n){
   if(S.pathMode){ S.pick.push(n.id); if(S.pick.length===2){ runPath(); } draw(); return; }
   if(S.sel && S.sel.id===n.id){ clearSelection(); return; }   // click the same node = undo
   S.sel=n;
+  // Node-to-text grounding: open Inspector side-by-side when clicking a node in Q&A mode.
+  const bEl=document.getElementById('body');
+  if(bEl && bEl.classList.contains('qa-mode') && bEl.classList.contains('solo')){
+    bEl.classList.remove('solo'); if(typeof syncRail==='function') syncRail();
+    setTimeout(()=>resize(), 210);
+  }
   const nb=neighborsOf(n.id);           // click-to-expand: light up the node's neighbourhood
   S.match = nb.set.size>1 ? nb.set : null;
   S.pathEdges = nb.edges;
@@ -1405,52 +1434,93 @@ function addMsg(cls,html){ const log=document.getElementById('asklog');
   const w=log.querySelector('.welcome'); if(w) w.remove();
   const d=document.createElement('div'); d.className='msg '+cls; d.innerHTML=html;
   log.appendChild(d); log.scrollTop=log.scrollHeight; return d; }
-function buildSubgraphView(sg){
+function buildSubgraphView(sg, limit){
   if(!sg || !sg.nodes || !sg.nodes.length) return null;
-  const nodes=sg.nodes.filter(id=>S.byId[id]);
-  if(!nodes.length) return null;
+  const allNodes=sg.nodes.filter(id=>S.byId[id]);
+  if(!allNodes.length) return null;
+  const cap = (limit && limit>0) ? Math.min(limit, allNodes.length) : allNodes.length;
+  const nodes=allNodes.slice(0, cap);
   const nodeSet=new Set(nodes);
   const edgeSet=new Set();
   (sg.edges||[]).forEach(e=>{
     const s=Array.isArray(e)?e[0]:e.source, t=Array.isArray(e)?e[1]:e.target;
-    if(s&&t) edgeSet.add(s+'>'+t);
+    if(s&&t&&nodeSet.has(s)&&nodeSet.has(t)) edgeSet.add(s+'>'+t);
   });
-  // Deterministic seeded radial/concentric layout: seed entities in inner ring, 1-hop outer.
   const seeds=(sg.seeds&&sg.seeds.length)?sg.seeds.filter(id=>nodeSet.has(id)):nodes.slice(0,Math.min(3,nodes.length));
   const seedSet=new Set(seeds);
-  const outer=nodes.filter(id=>!seedSet.has(id));
   const pos={};
-  if(seeds.length===1){ pos[seeds[0]]={x:0,y:0}; }
-  else {
-    const r0=Math.max(90, seeds.length*28);
-    seeds.forEach((id,i)=>{
-      const a=(2*Math.PI*i/seeds.length) - Math.PI/2;
-      pos[id]={x:Math.cos(a)*r0, y:Math.sin(a)*r0};
+  let cols=[];
+
+  if(S.qaLayout==='dag'){
+    // Left-to-Right Derivation DAG: Seed Entities -> 1-Hop Relations -> Context
+    const hop1Set=new Set();
+    edgeSet.forEach(k=>{
+      const [s,t]=k.split('>');
+      if(seedSet.has(s)&&!seedSet.has(t)) hop1Set.add(t);
+      if(seedSet.has(t)&&!seedSet.has(s)) hop1Set.add(s);
+    });
+    const hop1=nodes.filter(id=>hop1Set.has(id));
+    const hop2=nodes.filter(id=>!seedSet.has(id)&&!hop1Set.has(id));
+    const layers=[
+      {label:'SEED ENTITIES', ids:seeds, x:-240},
+      {label:'1-HOP RELATIONS', ids:hop1, x:0},
+      {label:'CONTEXT', ids:hop2, x:240},
+    ].filter(c=>c.ids.length);
+    if(layers.length===1) layers[0].x=0;
+    else if(layers.length===2){ layers[0].x=-160; layers[1].x=160; }
+    const gapY=56;
+    layers.forEach(col=>{
+      const h=(col.ids.length-1)*gapY;
+      col.topY=-h/2;
+      col.ids.forEach((id,i)=>{ pos[id]={x:col.x, y:-h/2 + i*gapY}; });
+    });
+    cols=layers;
+  } else {
+    // Focal Ego-Graph radial layout
+    const outer=nodes.filter(id=>!seedSet.has(id));
+    if(seeds.length===1){ pos[seeds[0]]={x:0,y:0}; }
+    else {
+      const r0=Math.max(85, seeds.length*26);
+      seeds.forEach((id,i)=>{
+        const a=(2*Math.PI*i/seeds.length) - Math.PI/2;
+        pos[id]={x:Math.cos(a)*r0, y:Math.sin(a)*r0};
+      });
+    }
+    const r1=Math.max(195, outer.length*20);
+    outer.forEach((id,i)=>{
+      const a=(2*Math.PI*i/Math.max(1,outer.length)) - Math.PI/2;
+      pos[id]={x:Math.cos(a)*r1, y:Math.sin(a)*r1};
     });
   }
-  const r1=Math.max(210, outer.length*22);
-  outer.forEach((id,i)=>{
-    const a=(2*Math.PI*i/Math.max(1,outer.length)) - Math.PI/2;
-    pos[id]={x:Math.cos(a)*r1, y:Math.sin(a)*r1};
-  });
-  return { nodes, seeds, seedSet, nodeSet, edgeSet, pos, edgeCount:edgeSet.size };
+  return { nodes, totalNodes:allNodes.length, seeds, seedSet, nodeSet, edgeSet, pos, cols, edgeCount:edgeSet.size };
+}
+function setQaLayout(lay){
+  S.qaLayout=lay;
+  if(S.rawQaSubgraph) S.qaSubgraph=buildSubgraphView(S.rawQaSubgraph, S.qaLimit);
+  setViewMode('qa');
+}
+function setQaLimit(lim){
+  S.qaLimit=lim;
+  if(S.rawQaSubgraph) S.qaSubgraph=buildSubgraphView(S.rawQaSubgraph, S.qaLimit);
+  setViewMode('qa');
 }
 function expandOneHop(anchorId){
-  if(!S.qaSubgraph || !S.g) return;
-  const targetId = anchorId || (S.sel&&S.sel.id) || (S.qaSubgraph.seeds&&S.qaSubgraph.seeds[0]);
+  if(!S.rawQaSubgraph || !S.g) return;
+  const targetId = anchorId || (S.sel&&S.sel.id) || (S.rawQaSubgraph.seeds&&S.rawQaSubgraph.seeds[0]);
   if(!targetId) return;
-  const nodes=[...S.qaSubgraph.nodes]; const nodeSet=new Set(nodes);
-  const edges=[]; S.qaSubgraph.edgeSet.forEach(k=>{ const [s,t]=k.split('>'); edges.push([s,t]); });
-  let added=0;
+  const nodes=[...S.rawQaSubgraph.nodes]; const nodeSet=new Set(nodes);
+  const edges=[...(S.rawQaSubgraph.edges||[])];
   for(const e of S.g.edges){
     if(e.source===targetId || e.target===targetId){
       const other=e.source===targetId?e.target:e.source;
-      if(!nodeSet.has(other) && nodes.length<60){ nodeSet.add(other); nodes.push(other); added++; }
+      if(!nodeSet.has(other) && nodes.length<60){ nodeSet.add(other); nodes.push(other); }
       if(nodeSet.has(e.source) && nodeSet.has(e.target)) edges.push([e.source,e.target]);
     }
   }
-  S.qaSubgraph=buildSubgraphView({nodes, edges, seeds:S.qaSubgraph.seeds});
-  if(added>0 || edges.length>S.qaSubgraph.edgeCount) setViewMode('qa');
+  S.rawQaSubgraph={nodes, edges, seeds:S.rawQaSubgraph.seeds};
+  S.qaLimit=Math.max(S.qaLimit||12, nodes.length);
+  S.qaSubgraph=buildSubgraphView(S.rawQaSubgraph, S.qaLimit);
+  setViewMode('qa');
 }
 function setViewMode(mode){
   if(mode==='qa' && !S.qaSubgraph) mode='full';
@@ -1463,11 +1533,20 @@ function setViewMode(mode){
   const ban=document.getElementById('qabanner');
   if(ban){
     if(mode==='qa' && S.qaSubgraph){
+      const limBtn=(v,lbl)=>`<button type="button" class="hopbtn${S.qaLimit===v?' on':''}" data-lim="${v}">${lbl}</button>`;
       ban.innerHTML=`<span class="qtag">${esc(S.qaTool||'Q&A')}</span><b>${esc(S.qaQuery)}</b>`
-        +`<span class="mut">${S.qaSubgraph.nodes.length} nodes &middot; ${S.qaSubgraph.edgeCount} edges</span>`
-        +`<button type="button" class="hopbtn" id="hop1btn" title="expand +1 hop from selected or seed node">+1 hop</button>`;
+        +`<span class="mut">${S.qaSubgraph.nodes.length}/${S.qaSubgraph.totalNodes}n &middot; ${S.qaSubgraph.edgeCount}e</span>`
+        +`<span class="qasep"></span>`
+        +`<button type="button" class="hopbtn${S.qaLayout==='dag'?' on':''}" id="lay-dag" title="Left-to-Right Derivation DAG">DAG</button>`
+        +`<button type="button" class="hopbtn${S.qaLayout==='ego'?' on':''}" id="lay-ego" title="Focal Ego Radial">Ego</button>`
+        +`<span class="qasep"></span>`
+        +limBtn(8,'8')+limBtn(12,'12')+limBtn(25,'25')+limBtn(0,'All')
+        +`<button type="button" class="hopbtn" id="hop1btn" title="Expand +1 hop from selected or seed node">+1 hop</button>`;
       ban.classList.add('on');
-      const hb=document.getElementById('hop1btn'); if(hb) hb.onclick=()=>expandOneHop();
+      document.getElementById('lay-dag').onclick=()=>setQaLayout('dag');
+      document.getElementById('lay-ego').onclick=()=>setQaLayout('ego');
+      ban.querySelectorAll('[data-lim]').forEach(b=>b.onclick=()=>setQaLimit(+b.dataset.lim));
+      document.getElementById('hop1btn').onclick=()=>expandOneHop();
     } else if(mode==='trail' && S.trailSubgraph){
       ban.innerHTML=`<span class="qtag">Session Trail</span><b>:TOUCHED context</b>`
         +`<span class="mut">${S.trailSubgraph.nodes.length} nodes &middot; ${S.trailSubgraph.edgeCount} edges</span>`;
@@ -1512,9 +1591,10 @@ async function ask(forced){
     bubble.innerHTML=`<div class="tooltag">${esc(ans.tool)}${nl}${conf}</div>${esc(ans.text)}`
       +chainHtml(ans.detail)+detailHtml(ans)+citeChips(ans.evidence)
       +routingHtml(ans.routing)+suggestChips(ans.suggestions);
-    S.qaQuery=q; S.qaTool=ans.tool;
-    S.qaSubgraph=buildSubgraphView(ans.subgraph);
-    S.trailSubgraph=buildSubgraphView(ans.session_trail);
+    S.qaQuery=q; S.qaTool=ans.tool; S.qaLimit=12;
+    S.rawQaSubgraph=ans.subgraph||null;
+    S.qaSubgraph=buildSubgraphView(S.rawQaSubgraph, S.qaLimit);
+    S.trailSubgraph=buildSubgraphView(ans.session_trail, 0);
     applyHighlight(ans.highlight, ans.tool);
     if(S.qaSubgraph) setViewMode('qa'); else setViewMode('full');
   }catch(e){ bubble.innerHTML='<span style="color:var(--sup)">error: '+esc(e.message||e)+'</span>'; }
