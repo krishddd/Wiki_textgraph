@@ -1,0 +1,8 @@
+2025-10-19T09:14:22Z INFO auth_portal user=david.lim org="Kestrel Maritime Pte Ltd" ip=203.0.113.42 action=LOGIN_SUCCESS
+2025-10-19T09:16:05Z INFO swift_gateway src="Atlantic Trust Bank" dst="Helvetia Private Bank" actor="Meridian Global Holdings" amount=$4,850,000 ref=SW-99104
+2025-10-22T11:02:18Z WARN swift_gateway src="Atlantic Trust Bank" dst="Cayman General Registry" actor="Albatross Holdings" amount=$4,600,000 flag=HIGH_RISK_CORRIDOR
+2025-11-03T14:45:09Z WARN custody_api actor="Delta Maritime Trust" beneficiary="Aurelia Capital Partners" amount=$1,920,000
+2026-01-15T16:20:33Z INFO escrow_portal actor="Harborview Legal LLP" client="Aurelia Capital Partners" amount=$1,500,000 status=SETTLED
+2026-02-14T08:05:11Z ALERT aml_engine bank="Straits Commercial Bank" subject="Kestrel Maritime Pte Ltd" sar_id=SAR-9912 reason=LAYERING
+2026-02-18T10:12:44Z ALERT freeze_engine bank="Straits Commercial Bank" subject="Pacific Crest Shipping" amount=$640,000 status=FROZEN
+2026-02-20T15:30:00Z INFO case_mgmt unit="Global Financial Crimes Unit" subject="Meridian Global Holdings" action=TIER1_FREEZE

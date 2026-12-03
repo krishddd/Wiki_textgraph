@@ -1608,6 +1608,16 @@ function initAsk(){
   if(typeof TG==='undefined' || typeof TG.chat!=='function'){ dock.style.display='none'; return; } // offline graph.html has no server
   const bodyEl=document.getElementById('body');
   if(bodyEl){ bodyEl.classList.add('qa-mode'); bodyEl.classList.add('solo'); }
+  // Populate dynamic starter prompts from the loaded graph's top PageRank entities.
+  const wp=document.querySelector('#asklog .welcome-prompts');
+  if(wp && S.g && S.g.nodes && S.g.nodes.length>=2){
+    const top=[...S.g.nodes].sort((a,b)=>(b.pagerank||0)-(a.pagerank||0)).slice(0,3);
+    const q1=`how is ${top[0].name} connected to ${top[1].name}?`;
+    const q2=`why does ${top[0].name} matter?`;
+    wp.innerHTML=`<button type="button" class="wprompt" data-q="main themes">Main themes</button>`
+      +`<button type="button" class="wprompt" data-q="${esc(q1)}">${esc(top[0].name)} &rarr; ${esc(top[1].name)}</button>`
+      +`<button type="button" class="wprompt" data-q="${esc(q2)}">Why ${esc(top[0].name)}?</button>`;
+  }
   const bQa=document.getElementById('vgm-qa'), bTr=document.getElementById('vgm-trail'), bFl=document.getElementById('vgm-full');
   if(bQa) bQa.onclick=()=>setViewMode('qa');
   if(bTr) bTr.onclick=()=>setViewMode('trail');

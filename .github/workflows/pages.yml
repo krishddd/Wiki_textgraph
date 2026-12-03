@@ -32,7 +32,7 @@ jobs:
       - name: Sync (core)
         run: uv sync
       - name: Build the demo graph (self-contained graph.html)
-        run: uv run textgraph build tests/fixtures/corpora/docs -o _demo
+        run: uv run textgraph build docs/demo_corpus --co-occurrence -o _demo
       - name: Assemble the site
         run: |
           mkdir -p site
