@@ -1687,36 +1687,43 @@ function initAsk(){
   if(bQa) bQa.onclick=()=>setViewMode('qa');
   if(bTr) bTr.onclick=()=>setViewMode('trail');
   if(bFl) bFl.onclick=()=>setViewMode('full');
+  const pickFocalNodes=()=>{
+    const all=[...S.g.nodes].sort((a,b)=>(b.pagerank||0)-(a.pagerank||0));
+    const named=all.filter(n=>n.etype==='Organization'||n.etype==='Person');
+    return named.length>=2 ? named : all;
+  };
+  const seedInitialDag=(toolLbl)=>{
+    if(!S.g||!S.g.nodes||!S.g.nodes.length) return;
+    const top=pickFocalNodes()[0];
+    const nb=neighborsOf(top.id);
+    const nodes=[top.id, ...[...nb.set].filter(id=>id!==top.id)];
+    const edges=[]; nb.edges.forEach(k=>{ const [s,t]=k.split('>'); edges.push([s,t]); });
+    S.qaQuery=top.name; S.qaTool=toolLbl; S.qaLimit=12;
+    S.rawQaSubgraph={nodes, edges, seeds:[top.id]};
+    S.qaSubgraph=buildSubgraphView(S.rawQaSubgraph, S.qaLimit);
+    if(S.qaSubgraph) setViewMode('qa');
+  };
   // `const TG` is a lexical global, not a window property — test the binding via typeof.
   if(typeof TG==='undefined' || typeof TG.chat!=='function'){
     dock.style.display='none';
-    // Offline graph.html: start in progressive-disclosure Focal DAG on the top PageRank entity.
-    if(S.g && S.g.nodes && S.g.nodes.length){
-      const top=[...S.g.nodes].sort((a,b)=>(b.pagerank||0)-(a.pagerank||0))[0];
-      const nb=neighborsOf(top.id);
-      const nodes=[top.id, ...[...nb.set].filter(id=>id!==top.id)];
-      const edges=[]; nb.edges.forEach(k=>{ const [s,t]=k.split('>'); edges.push([s,t]); });
-      S.qaQuery=top.name; S.qaTool='Focal'; S.qaLimit=12;
-      S.rawQaSubgraph={nodes, edges, seeds:[top.id]};
-      S.qaSubgraph=buildSubgraphView(S.rawQaSubgraph, S.qaLimit);
-      if(bQa) bQa.textContent='Focal DAG';
-      if(bTr) bTr.style.display='none';
-      if(S.qaSubgraph) setViewMode('qa');
-    }
+    if(bQa) bQa.textContent='Focal DAG';
+    if(bTr) bTr.style.display='none';
+    seedInitialDag('Focal');
     return;
   }
   const bodyEl=document.getElementById('body');
   if(bodyEl){ bodyEl.classList.add('qa-mode'); bodyEl.classList.add('solo'); }
-  // Populate dynamic starter prompts from the loaded graph's top PageRank entities.
+  // Populate dynamic starter prompts from the loaded graph's top Organization/Person entities.
   const wp=document.querySelector('#asklog .welcome-prompts');
   if(wp && S.g && S.g.nodes && S.g.nodes.length>=2){
-    const top=[...S.g.nodes].sort((a,b)=>(b.pagerank||0)-(a.pagerank||0)).slice(0,3);
+    const top=pickFocalNodes().slice(0,3);
     const q1=`how is ${top[0].name} connected to ${top[1].name}?`;
     const q2=`why does ${top[0].name} matter?`;
     wp.innerHTML=`<button type="button" class="wprompt" data-q="main themes">Main themes</button>`
       +`<button type="button" class="wprompt" data-q="${esc(q1)}">${esc(top[0].name)} &rarr; ${esc(top[1].name)}</button>`
       +`<button type="button" class="wprompt" data-q="${esc(q2)}">Why ${esc(top[0].name)}?</button>`;
   }
+  seedInitialDag('Focal');
   // Draggable splitter between upper ~70% graph stage and lower ~30% Q&A chat.
   const sp=document.getElementById('splitbar'), st=document.getElementById('stage'), mn=document.getElementById('main');
   if(sp && st && mn){
