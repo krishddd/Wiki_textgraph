@@ -18,27 +18,24 @@ from __future__ import annotations
 
 RENDERER_CSS = """
   :root {
-    --bg:#f4f5f8; --panel:#ffffff; --card:#ffffff; --line:#e5e8ef; --line2:#eef1f6;
-    --fg:#1a1f2b; --fg2:#5a6474; --mut:#8b94a3; --acc:#4f6bff; --acc-soft:#eef1ff;
-    --sup:#e0555b; --shadow:0 1px 2px rgba(20,30,60,.06),0 6px 20px rgba(20,30,60,.06);
-    --edge-rgb:90,100,120; --canvas-label:#3a4252;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root { --bg:#0b0e14; --panel:#11151d; --card:#141922; --line:#232a37; --line2:#1b212c;
-      --fg:#e9ecf3; --fg2:#aeb6c4; --mut:#7c8698; --acc:#6d86ff; --acc-soft:#1b2138;
-      --sup:#f0666c; --shadow:0 1px 2px rgba(0,0,0,.4),0 8px 24px rgba(0,0,0,.35);
-      --edge-rgb:140,150,172; --canvas-label:#c7cede; }
+    --bg:#050507; --panel:#0a0b10; --card:#0e1017; --line:#1e2432; --line2:#161a24;
+    --fg:#f4f6fb; --fg2:#b8c2d6; --mut:#8691a8; --acc:#5b7bff; --acc-soft:#162044;
+    --sup:#f0666c; --shadow:0 1px 2px rgba(0,0,0,.5),0 8px 24px rgba(0,0,0,.45);
+    --edge-rgb:148,163,184; --canvas-label:#eef2ff; --pill-bg:rgba(10,11,16,.88);
   }
   :root[data-theme="light"] { --bg:#f4f5f8; --panel:#ffffff; --card:#ffffff; --line:#e5e8ef;
     --line2:#eef1f6; --fg:#1a1f2b; --fg2:#5a6474; --mut:#8b94a3; --acc:#4f6bff;
     --acc-soft:#eef1ff; --sup:#e0555b; --shadow:0 1px 2px rgba(20,30,60,.06),0 6px 20px rgba(20,30,60,.06);
-    --edge-rgb:90,100,120; --canvas-label:#3a4252; }
-  :root[data-theme="dark"] { --bg:#0b0e14; --panel:#11151d; --card:#141922; --line:#232a37;
-    --line2:#1b212c; --fg:#e9ecf3; --fg2:#aeb6c4; --mut:#7c8698; --acc:#6d86ff;
-    --acc-soft:#1b2138; --sup:#f0666c; --shadow:0 1px 2px rgba(0,0,0,.4),0 8px 24px rgba(0,0,0,.35);
-    --edge-rgb:140,150,172; --canvas-label:#c7cede; }
+    --edge-rgb:90,100,120; --canvas-label:#1a1f2b; --pill-bg:rgba(255,255,255,.90); }
+  :root[data-theme="dark"] { --bg:#050507; --panel:#0a0b10; --card:#0e1017; --line:#1e2432;
+    --line2:#161a24; --fg:#f4f6fb; --fg2:#b8c2d6; --mut:#8691a8; --acc:#5b7bff;
+    --acc-soft:#162044; --sup:#f0666c; --shadow:0 1px 2px rgba(0,0,0,.5),0 8px 24px rgba(0,0,0,.45);
+    --edge-rgb:148,163,184; --canvas-label:#eef2ff; --pill-bg:rgba(10,11,16,.88); }
 
-  * { box-sizing:border-box; }
+  * { box-sizing:border-box; scrollbar-width:thin; scrollbar-color:var(--line) transparent; }
+  *::-webkit-scrollbar { width:6px; height:6px; }
+  *::-webkit-scrollbar-thumb { background:var(--line); border-radius:3px; }
+  *::-webkit-scrollbar-track { background:transparent; }
   html,body { margin:0; height:100%; background:var(--bg); color:var(--fg);
     font:14px/1.55 ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
     overflow:hidden; -webkit-font-smoothing:antialiased; }
@@ -50,11 +47,14 @@ RENDERER_CSS = """
   /* Left rail — brand mark + vertical mode shortcuts (Semantica-style studio nav). */
   #rail { grid-row:1 / 3; display:flex; flex-direction:column; align-items:center; gap:6px;
     padding:12px 0; background:var(--panel); border-right:1px solid var(--line); }
-  #rail .mark { width:26px; height:26px; border-radius:8px; margin-bottom:8px;
-    background:linear-gradient(135deg,var(--acc),#8a6bff); box-shadow:var(--shadow); }
+  #rail .mark { width:30px; height:30px; border-radius:9px; margin-bottom:8px;
+    background:linear-gradient(135deg,var(--acc),#8a6bff); box-shadow:var(--shadow);
+    display:flex; align-items:center; justify-content:center; color:#fff; }
   .rail-btn { width:38px; height:38px; display:flex; align-items:center; justify-content:center;
     border-radius:10px; border:1px solid transparent; background:none; color:var(--fg2);
     cursor:pointer; font-size:16px; transition:background .12s,color .12s,border-color .12s; }
+  .rail-btn svg, .icon-btn svg, #attach svg, #save svg, #tplay svg, #asksend svg {
+    width:16px; height:16px; display:block; }
   .rail-btn:hover { background:var(--line2); color:var(--fg); }
   .rail-btn.on { background:var(--acc); color:#fff; }
   .rail-sp { flex:1; }
@@ -235,10 +235,13 @@ RENDERER_CSS = """
   #askhead .chev { margin-left:auto; color:var(--mut); transition:transform .18s; }
   #ask.collapsed #askhead .chev { transform:rotate(180deg); }
   #ask.collapsed #asklog, #ask.collapsed #askbar { display:none; }
-  #asklog { flex:1; overflow-y:auto; padding:14px 16px; display:flex; flex-direction:column;
-    gap:11px; }
-  #asklog .welcome { color:var(--mut); font-size:13px; margin:auto; text-align:center;
-    max-width:420px; line-height:1.6; }
+  #asklog { flex:1; overflow-y:auto; padding:10px 14px; display:flex; flex-direction:column;
+    gap:10px; }
+  #asklog .welcome { color:var(--fg2); font-size:12.5px; padding:6px 2px; line-height:1.5; }
+  #asklog .welcome-prompts { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
+  #asklog .wprompt { font-size:11.5px; padding:5px 11px; border-radius:20px; border:1px solid var(--line);
+    background:var(--bg); color:var(--fg2); cursor:pointer; font-family:inherit; transition:.12s; }
+  #asklog .wprompt:hover { border-color:var(--acc); color:var(--fg); background:var(--acc-soft); }
   .msg { max-width:88%; padding:9px 13px; border-radius:13px; font-size:13.5px; line-height:1.5;
     word-wrap:break-word; }
   .msg.user { align-self:flex-end; background:var(--acc); color:#fff; border-bottom-right-radius:4px; }
@@ -384,14 +387,14 @@ RENDERER_CSS = """
 SKELETON_HTML = """
 <div id="app">
   <div id="rail">
-    <span class="mark" title="TextGraph"></span>
-    <button class="rail-btn" id="r-fit" title="fit graph to screen">&#9633;</button>
-    <button class="rail-btn" id="r-ego" title="ego / distance view">&#9673;</button>
-    <button class="rail-btn" id="r-group" title="grouped (community) view">&#9635;</button>
-    <button class="rail-btn on" id="r-focus" title="focus: fade unconnected nodes (F)">&#9678;</button>
-    <button class="rail-btn" id="r-panel" title="expand graph to full width / show panel">&#8596;</button>
+    <span class="mark" title="TextGraph v6.0"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="7" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M8.2 7.2l7.5-.2M7.3 8.1l3.6 7.8M16.7 9.1l-3.6 6.8"/></svg></span>
+    <button class="rail-btn" id="r-fit" title="Fit graph to screen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg></button>
+    <button class="rail-btn" id="r-ego" title="Ego / distance view"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="8" stroke-dasharray="3 3"/></svg></button>
+    <button class="rail-btn" id="r-group" title="Grouped (community) view"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="8" y="13" width="8" height="8" rx="2"/></svg></button>
+    <button class="rail-btn on" id="r-focus" title="Focus: fade unconnected nodes (F)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3" fill="currentColor"/></svg></button>
+    <button class="rail-btn" id="r-panel" title="Toggle Inspector panel"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg></button>
     <span class="rail-sp"></span>
-    <button class="rail-btn" id="r-theme" title="toggle light / dark">&#9681;</button>
+    <button class="rail-btn" id="r-theme" title="Toggle light / dark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button>
   </div>
   <header>
     <div class="brand">TextGraph</div>
@@ -409,12 +412,12 @@ SKELETON_HTML = """
     </div>
     <div class="seg">
       <span class="seg-l">View</span>
-      <button class="btn" id="fit" title="fit graph to screen">Fit</button>
-      <button class="btn" id="panel" title="expand graph to full width / show panel">&#8596;</button>
+      <button class="btn" id="fit" title="Fit graph to screen">Fit</button>
+      <button class="btn" id="panel" title="Toggle Inspector panel">Inspector</button>
     </div>
     <span id="whoami" title="your collaboration identity (console --analyst)"></span>
     <button class="btn" id="minebtn" style="display:none" title="show only entities assigned to me">Mine</button>
-    <button class="btn icon-btn" id="theme" title="toggle light / dark">&#9681;</button>
+    <button class="btn icon-btn" id="theme" title="Toggle light / dark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button>
   </header>
   <div id="body">
     <div id="main">
@@ -432,7 +435,7 @@ SKELETON_HTML = """
         <div id="egobar"></div>
         <div id="note"></div>
         <div id="time">
-          <button id="tplay" title="play the timeline">&#9654;</button>
+          <button id="tplay" title="Play timeline"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></button>
           <input type="range" id="tslider" min="0" value="0" step="1">
           <span class="lbl" id="tlabel">all time</span>
         </div>
@@ -440,11 +443,11 @@ SKELETON_HTML = """
       </div>
       <div id="splitbar" title="drag to resize graph / chat"></div>
       <div id="ask">
-        <div id="askhead"><span class="dot"></span>Ask the graph<span class="chev">&#9662;</span></div>
-        <div id="asklog"><div class="welcome">Ask a question in plain English — e.g. <em>&ldquo;how is Acme Corp connected to Delta Trust?&rdquo;</em> or <em>&ldquo;why does Acme matter?&rdquo;</em>. Answers are grounded in the graph, cited to the source, and highlighted on the canvas above.</div></div>
+        <div id="askhead"><span class="dot"></span>GraphRAG Q&amp;A<span class="chev">&#9662;</span></div>
+        <div id="asklog"><div class="welcome">Ask a question in plain English — the upper 70% canvas projects the deterministic subgraph &amp; cited evidence for each answer.<div class="welcome-prompts"><button type="button" class="wprompt" data-q="main themes">Main themes</button><button type="button" class="wprompt" data-q="how is Acme Corp connected to Delta Trust?">Acme Corp &rarr; Delta Trust</button><button type="button" class="wprompt" data-q="why does Omega Bank matter?">Why Omega Bank?</button></div></div></div>
         <div id="askbar">
-          <label id="attach" title="attach files to the graph">&#128206;<input type="file" id="attachin" multiple hidden></label>
-          <button id="save" title="download a graph.json snapshot of the current graph">&#128190;</button>
+          <label id="attach" title="Attach files to the graph"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21.4 11.1l-9.2 9.2a5.5 5.5 0 0 1-7.8-7.8l9.2-9.2a3.7 3.7 0 0 1 5.2 5.2l-9.2 9.2a1.8 1.8 0 0 1-2.6-2.6l8.5-8.5"/></svg><input type="file" id="attachin" multiple hidden></label>
+          <button id="save" title="Download graph.json snapshot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg></button>
           <select id="asktool" title="which tool to use">
             <option value="auto">Auto</option>
             <option value="local">Local search</option>
@@ -583,7 +586,7 @@ function fit(){ if(!S.g||!S.g.nodes.length) return;
 const SX = n => posOf(n).x*S.scale + S.tx, SY = n => posOf(n).y*S.scale + S.ty;
 // Radius rewards centrality AND connectivity, so a relation-bearing node is never a bare
 // 3.5px dot lost among the orphans (the "floating dots" complaint).
-const rad = n => 3.5 + Math.sqrt(n.pagerank)*46 + Math.min(6, (S.deg[n.id]||0)*1.1);
+const rad = n => Math.min(16, 6 + Math.sqrt(n.pagerank||0)*22 + Math.min(5, (S.deg[n.id]||0)*0.8));
 function activeSubgraph(){ return S.viewMode==='qa' ? S.qaSubgraph : S.viewMode==='trail' ? S.trailSubgraph : null; }
 function visible(n){
   if(S.hidden.has(n.community)) return false;
@@ -701,14 +704,25 @@ function draw(){
     const pa=posOf(a), pb=posOf(b);
     const longChord = !inPath && !sgActive && S.edgeLenMed>0 &&
       Math.hypot(pa.x-pb.x, pa.y-pb.y) > S.edgeLenMed*3.2;
-    let alpha = (dim(a)||dim(b)) ? 0.05 : (active ? (sgActive?0.62:0.42) : 0.06);
-    if(longChord && !dim(a) && !dim(b)) alpha=Math.min(alpha,0.05);
+    let alpha = (dim(a)||dim(b)) ? 0.08 : (active ? (sgActive?0.85:0.42) : 0.10);
+    if(longChord && !dim(a) && !dim(b)) alpha=Math.min(alpha,0.12);
     ctx.save();
     if(sgActive && e.tag==='INFERRED'){ ctx.setLineDash([5,4]); }
     else if(sgActive && e.tag==='GENERATED'){ ctx.setLineDash([2,3]); }
-    ctx.beginPath(); ctx.moveTo(SX(a),SY(a)); ctx.lineTo(SX(b),SY(b));
+    const x1=SX(a), y1=SY(a), x2=SX(b), y2=SY(b);
+    ctx.beginPath(); ctx.moveTo(x1,y1); ctx.lineTo(x2,y2);
     ctx.strokeStyle = inPath?accent:(sgActive&&e.tag==='GENERATED'?'#c98bd6':sgActive&&e.tag==='INFERRED'?'#f59e42':('rgba('+ergb+','+alpha+')'));
-    ctx.lineWidth = inPath?2.5:(sgActive?1.5:1); ctx.stroke();
+    ctx.lineWidth = inPath?2.6:(sgActive?1.8:1.2); ctx.stroke();
+    // Directional arrowhead in Q&A / Path modes so relation direction is immediately clear.
+    if((inPath || sgActive) && !(dim(a)||dim(b))){
+      const ang=Math.atan2(y2-y1, x2-x1), r2=rad(b)+3;
+      const ax=x2-Math.cos(ang)*r2, ay=y2-Math.sin(ang)*r2;
+      ctx.setLineDash([]); ctx.fillStyle=ctx.strokeStyle;
+      ctx.beginPath(); ctx.moveTo(ax,ay);
+      ctx.lineTo(ax-Math.cos(ang-0.45)*7, ay-Math.sin(ang-0.45)*7);
+      ctx.lineTo(ax-Math.cos(ang+0.45)*7, ay-Math.sin(ang+0.45)*7);
+      ctx.closePath(); ctx.fill();
+    }
     ctx.restore();
     // Label relation predicates on highlighted edges, in Q&A subgraph mode, or when zoomed in.
     if(e.predicate && (inPath || sgActive || S.scale>1.6) && !(dim(a)||dim(b))){
@@ -737,7 +751,8 @@ function draw(){
     if(isSel){ ctx.save(); ctx.globalAlpha=0.22; ctx.beginPath(); ctx.arc(x,y,rr+9,0,7);
       ctx.fillStyle=accent; ctx.fill(); ctx.restore(); }   // soft selection halo
     ctx.beginPath(); ctx.arc(x,y,rr,0,7); ctx.fillStyle=nodeColor(n);
-    ctx.globalAlpha = d?0.14:(faded?0.10:1); ctx.fill();
+    ctx.globalAlpha = d?0.16:(faded?0.14:1); ctx.fill();
+    if(!d && !faded){ ctx.lineWidth=1.5; ctx.strokeStyle=cssv('--card')||'#0e1017'; ctx.stroke(); }
     if(isSel){ ctx.globalAlpha=1; ctx.lineWidth=2.5; ctx.strokeStyle=selColor; ctx.stroke(); }
     if(S.pick.includes(n.id)){ ctx.globalAlpha=1; ctx.lineWidth=2.5; ctx.strokeStyle=accent; ctx.stroke(); }
     ctx.globalAlpha=1;
@@ -761,8 +776,12 @@ function draw(){
     // Always label nodes in Q&A Subgraph / Trail mode, top-PageRank nodes, or when zoomed in.
     // Never label a dimmed/faded node.
     if(!d && !faded && (S.viewMode!=='full' || S.topRank.has(n.id) || rr*S.scale>6)){
-      ctx.fillStyle=labelColor; ctx.font='11px ui-sans-serif,system-ui';
-      ctx.fillText(n.name.slice(0,24), x+rr+4, y+3.5); }
+      const lbl=n.name.slice(0,24);
+      ctx.font='600 11.5px ui-sans-serif,system-ui';
+      const tw=ctx.measureText(lbl).width, lx=x+rr+6, ly=y;
+      ctx.fillStyle=cssv('--pill-bg')||'rgba(10,11,16,.88)';
+      ctx.beginPath(); ctx.roundRect(lx-4, ly-9, tw+8, 17, 5); ctx.fill();
+      ctx.fillStyle=labelColor; ctx.fillText(lbl, lx, ly+3.5); }
   }
   // Count what's actually on screen, so the footer tracks the tag/relation-type filters.
   let shownEdges=0; for(const e of S.g.edges) if(edgeShown(e)) shownEdges++;
@@ -1616,6 +1635,7 @@ function initAsk(){
   // One delegated handler for the whole log: suggestion chips ask, citation chips open source.
   const log=document.getElementById('asklog');
   log.addEventListener('click',e=>{
+    const wp=e.target.closest('.wprompt'); if(wp){ ask(wp.dataset.q); return; }
     const sg=e.target.closest('.sugg'); if(sg){ ask(sg.dataset.q); return; }
     const cc=e.target.closest('.cite-chip.live'); if(cc){ openSource(cc.dataset); return; }
   });
@@ -1669,6 +1689,11 @@ async function removeDoc(name){
   buildStats(); buildSidebar(); buildTops(); buildLegend(); initTime(); initAsk(); buildDocs(); resize(); fit();
   wirePredButtons();
   loadAnnotations();
+  const stEl=document.getElementById('stage');
+  if(stEl && typeof ResizeObserver!=='undefined'){
+    let first=true;
+    new ResizeObserver(()=>{ resize(); if(first){ first=false; fit(); } }).observe(stEl);
+  }
 })();
 // Load the collaboration overlay and start polling so a teammate's edits appear within seconds.
 async function loadAnnotations(){
