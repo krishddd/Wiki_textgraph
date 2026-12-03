@@ -354,10 +354,9 @@ RENDERER_CSS = """
   #body.qa-mode #ask.collapsed { flex:0 0 44px; height:44px; min-height:44px; }
 
   /* Floating view-mode switcher + active Q&A banner on the upper graph stage */
-  #vgmode { position:absolute; top:10px; right:12px; z-index:6; display:none; gap:3px; padding:3px;
+  #vgmode { position:absolute; top:10px; right:12px; z-index:6; display:flex; gap:3px; padding:3px;
     border-radius:11px; background:color-mix(in srgb,var(--panel) 92%,transparent);
     border:1px solid var(--line); box-shadow:var(--shadow); }
-  #body.qa-mode #vgmode { display:flex; }
   #vgmode .vgm { border:none; background:transparent; color:var(--fg2); font-size:11.5px;
     font-weight:550; padding:4px 10px; border-radius:8px; cursor:pointer; font-family:inherit; }
   #vgmode .vgm:hover { background:var(--line2); color:var(--fg); }
@@ -1684,8 +1683,28 @@ function closeSource(){ document.getElementById('srcpanel').classList.remove('op
 function initAsk(){
   const dock=document.getElementById('ask');
   if(!dock) return;
+  const bQa=document.getElementById('vgm-qa'), bTr=document.getElementById('vgm-trail'), bFl=document.getElementById('vgm-full');
+  if(bQa) bQa.onclick=()=>setViewMode('qa');
+  if(bTr) bTr.onclick=()=>setViewMode('trail');
+  if(bFl) bFl.onclick=()=>setViewMode('full');
   // `const TG` is a lexical global, not a window property — test the binding via typeof.
-  if(typeof TG==='undefined' || typeof TG.chat!=='function'){ dock.style.display='none'; return; } // offline graph.html has no server
+  if(typeof TG==='undefined' || typeof TG.chat!=='function'){
+    dock.style.display='none';
+    // Offline graph.html: start in progressive-disclosure Focal DAG on the top PageRank entity.
+    if(S.g && S.g.nodes && S.g.nodes.length){
+      const top=[...S.g.nodes].sort((a,b)=>(b.pagerank||0)-(a.pagerank||0))[0];
+      const nb=neighborsOf(top.id);
+      const nodes=[top.id, ...[...nb.set].filter(id=>id!==top.id)];
+      const edges=[]; nb.edges.forEach(k=>{ const [s,t]=k.split('>'); edges.push([s,t]); });
+      S.qaQuery=top.name; S.qaTool='Focal'; S.qaLimit=12;
+      S.rawQaSubgraph={nodes, edges, seeds:[top.id]};
+      S.qaSubgraph=buildSubgraphView(S.rawQaSubgraph, S.qaLimit);
+      if(bQa) bQa.textContent='Focal DAG';
+      if(bTr) bTr.style.display='none';
+      if(S.qaSubgraph) setViewMode('qa');
+    }
+    return;
+  }
   const bodyEl=document.getElementById('body');
   if(bodyEl){ bodyEl.classList.add('qa-mode'); bodyEl.classList.add('solo'); }
   // Populate dynamic starter prompts from the loaded graph's top PageRank entities.
@@ -1698,10 +1717,6 @@ function initAsk(){
       +`<button type="button" class="wprompt" data-q="${esc(q1)}">${esc(top[0].name)} &rarr; ${esc(top[1].name)}</button>`
       +`<button type="button" class="wprompt" data-q="${esc(q2)}">Why ${esc(top[0].name)}?</button>`;
   }
-  const bQa=document.getElementById('vgm-qa'), bTr=document.getElementById('vgm-trail'), bFl=document.getElementById('vgm-full');
-  if(bQa) bQa.onclick=()=>setViewMode('qa');
-  if(bTr) bTr.onclick=()=>setViewMode('trail');
-  if(bFl) bFl.onclick=()=>setViewMode('full');
   // Draggable splitter between upper ~70% graph stage and lower ~30% Q&A chat.
   const sp=document.getElementById('splitbar'), st=document.getElementById('stage'), mn=document.getElementById('main');
   if(sp && st && mn){
