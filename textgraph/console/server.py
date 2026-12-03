@@ -346,6 +346,37 @@ def _make_handler(state: _State) -> type[BaseHTTPRequestHandler]:
     return Handler
 
 
+def _autoconfig_ollama() -> None:  # pragma: no cover - probes local Ollama daemon
+    """Auto-detect a running local Ollama server on 127.0.0.1:11434 when no LLM env is set."""
+    import os
+    import urllib.request
+
+    if os.environ.get("MODEL_BASE_URL") or os.environ.get("TEXTGRAPH_LLM_BASE_URL"):
+        return
+    try:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open("http://127.0.0.1:11434/api/tags", timeout=0.6) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+    except Exception:
+        return
+    names = [m.get("name", "") for m in data.get("models", []) if m.get("name")]
+    if not names:
+        return
+    embed_m = next((n for n in names if "embed" in n), "")
+    chat_m = next(
+        (n for n in names if "embed" not in n and "guard" not in n),
+        names[0],
+    )
+    os.environ.setdefault("NO_PROXY", "localhost,127.0.0.1")
+    os.environ["MODEL_BASE_URL"] = "http://127.0.0.1:11434/v1"
+    os.environ["MODEL_NAME"] = chat_m
+    os.environ.setdefault("API_KEY", "ollama")
+    if embed_m:
+        os.environ.setdefault("EMBED_BASE_URL", "http://127.0.0.1:11434/v1")
+        os.environ.setdefault("EMBED_MODEL", embed_m)
+    print(f"Ollama auto-connected: chat={chat_m}" + (f" · embed={embed_m}" if embed_m else ""))
+
+
 def serve(
     engine: QueryEngine,
     *,
@@ -367,6 +398,7 @@ def serve(
     """
     from textgraph.console.annotations import AnnotationStore
 
+    _autoconfig_ollama()
     cache_dir = tempfile.mkdtemp(prefix="tg-console-") if (allow_ingest and source) else None
     state = _State(engine, str(source) if source else None, allow_ingest, cache_dir, token)
     state.analyst = analyst.strip()[:120]
