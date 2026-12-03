@@ -361,14 +361,18 @@ RENDERER_CSS = """
   #vgmode .vgm.on { background:var(--acc); color:#fff; }
   #vgmode .vgm:disabled { opacity:.4; cursor:default; }
   #qabanner { position:absolute; top:46px; left:16px; z-index:5; display:none; align-items:center;
-    gap:8px; padding:5px 11px; border-radius:10px; max-width:65%; font-size:11.5px;
-    background:color-mix(in srgb,var(--panel) 90%,transparent); border:1px solid var(--line);
-    box-shadow:var(--shadow); color:var(--fg2); pointer-events:none; }
+    gap:8px; padding:5px 11px; border-radius:10px; max-width:68%; font-size:11.5px;
+    background:color-mix(in srgb,var(--panel) 92%,transparent); border:1px solid var(--line);
+    box-shadow:var(--shadow); color:var(--fg2); pointer-events:auto; }
   #qabanner.on { display:flex; }
   #qabanner b { color:var(--fg); font-weight:600; overflow:hidden; text-overflow:ellipsis;
     white-space:nowrap; }
   #qabanner .qtag { font-size:10px; text-transform:uppercase; letter-spacing:.05em;
     padding:1px 6px; border-radius:6px; background:var(--acc-soft); color:var(--acc); flex:none; }
+  #qabanner .hopbtn { border:1px solid var(--line); background:var(--card); color:var(--fg);
+    border-radius:7px; padding:2px 8px; font-size:11px; font-weight:600; cursor:pointer;
+    font-family:inherit; flex:none; }
+  #qabanner .hopbtn:hover { border-color:var(--acc); color:var(--acc); }
 
   @media (max-width:920px) {
     #body { grid-template-columns:1fr; }
@@ -699,9 +703,13 @@ function draw(){
       Math.hypot(pa.x-pb.x, pa.y-pb.y) > S.edgeLenMed*3.2;
     let alpha = (dim(a)||dim(b)) ? 0.05 : (active ? (sgActive?0.62:0.42) : 0.06);
     if(longChord && !dim(a) && !dim(b)) alpha=Math.min(alpha,0.05);
+    ctx.save();
+    if(sgActive && e.tag==='INFERRED'){ ctx.setLineDash([5,4]); }
+    else if(sgActive && e.tag==='GENERATED'){ ctx.setLineDash([2,3]); }
     ctx.beginPath(); ctx.moveTo(SX(a),SY(a)); ctx.lineTo(SX(b),SY(b));
-    ctx.strokeStyle = inPath?accent:('rgba('+ergb+','+alpha+')');
+    ctx.strokeStyle = inPath?accent:(sgActive&&e.tag==='GENERATED'?'#c98bd6':sgActive&&e.tag==='INFERRED'?'#f59e42':('rgba('+ergb+','+alpha+')'));
     ctx.lineWidth = inPath?2.5:(sgActive?1.5:1); ctx.stroke();
+    ctx.restore();
     // Label relation predicates on highlighted edges, in Q&A subgraph mode, or when zoomed in.
     if(e.predicate && (inPath || sgActive || S.scale>1.6) && !(dim(a)||dim(b))){
       const mx=(SX(a)+SX(b))/2, my=(SY(a)+SY(b))/2;
@@ -723,6 +731,9 @@ function draw(){
     const notMine = S.mineOnly && S.analyst && S.assign[n.id]!==S.analyst && !(S.sel&&S.sel.id===n.id);
     const faded=orphanDimmed(n) || notMine;
     const isSel=S.sel&&S.sel.id===n.id;
+    const isSeed=S.viewMode==='qa' && S.qaSubgraph && S.qaSubgraph.seedSet && S.qaSubgraph.seedSet.has(n.id);
+    if(isSeed && !d){ ctx.save(); ctx.beginPath(); ctx.arc(x,y,rr+5,0,7);
+      ctx.strokeStyle='#f59e42'; ctx.lineWidth=2; ctx.stroke(); ctx.restore(); }
     if(isSel){ ctx.save(); ctx.globalAlpha=0.22; ctx.beginPath(); ctx.arc(x,y,rr+9,0,7);
       ctx.fillStyle=accent; ctx.fill(); ctx.restore(); }   // soft selection halo
     ctx.beginPath(); ctx.arc(x,y,rr,0,7); ctx.fillStyle=nodeColor(n);
@@ -1403,7 +1414,24 @@ function buildSubgraphView(sg){
     const a=(2*Math.PI*i/Math.max(1,outer.length)) - Math.PI/2;
     pos[id]={x:Math.cos(a)*r1, y:Math.sin(a)*r1};
   });
-  return { nodes, nodeSet, edgeSet, pos, edgeCount:edgeSet.size };
+  return { nodes, seeds, seedSet, nodeSet, edgeSet, pos, edgeCount:edgeSet.size };
+}
+function expandOneHop(anchorId){
+  if(!S.qaSubgraph || !S.g) return;
+  const targetId = anchorId || (S.sel&&S.sel.id) || (S.qaSubgraph.seeds&&S.qaSubgraph.seeds[0]);
+  if(!targetId) return;
+  const nodes=[...S.qaSubgraph.nodes]; const nodeSet=new Set(nodes);
+  const edges=[]; S.qaSubgraph.edgeSet.forEach(k=>{ const [s,t]=k.split('>'); edges.push([s,t]); });
+  let added=0;
+  for(const e of S.g.edges){
+    if(e.source===targetId || e.target===targetId){
+      const other=e.source===targetId?e.target:e.source;
+      if(!nodeSet.has(other) && nodes.length<60){ nodeSet.add(other); nodes.push(other); added++; }
+      if(nodeSet.has(e.source) && nodeSet.has(e.target)) edges.push([e.source,e.target]);
+    }
+  }
+  S.qaSubgraph=buildSubgraphView({nodes, edges, seeds:S.qaSubgraph.seeds});
+  if(added>0 || edges.length>S.qaSubgraph.edgeCount) setViewMode('qa');
 }
 function setViewMode(mode){
   if(mode==='qa' && !S.qaSubgraph) mode='full';
@@ -1417,8 +1445,10 @@ function setViewMode(mode){
   if(ban){
     if(mode==='qa' && S.qaSubgraph){
       ban.innerHTML=`<span class="qtag">${esc(S.qaTool||'Q&A')}</span><b>${esc(S.qaQuery)}</b>`
-        +`<span class="mut">${S.qaSubgraph.nodes.length} nodes &middot; ${S.qaSubgraph.edgeCount} edges</span>`;
+        +`<span class="mut">${S.qaSubgraph.nodes.length} nodes &middot; ${S.qaSubgraph.edgeCount} edges</span>`
+        +`<button type="button" class="hopbtn" id="hop1btn" title="expand +1 hop from selected or seed node">+1 hop</button>`;
       ban.classList.add('on');
+      const hb=document.getElementById('hop1btn'); if(hb) hb.onclick=()=>expandOneHop();
     } else if(mode==='trail' && S.trailSubgraph){
       ban.innerHTML=`<span class="qtag">Session Trail</span><b>:TOUCHED context</b>`
         +`<span class="mut">${S.trailSubgraph.nodes.length} nodes &middot; ${S.trailSubgraph.edgeCount} edges</span>`;

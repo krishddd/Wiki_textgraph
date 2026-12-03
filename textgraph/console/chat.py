@@ -917,20 +917,41 @@ def _global_search(engine: QueryEngine, q: str) -> ChatAnswer:
     hi_nodes: list[str] = []
     evidence: list[Citation] = []
     detail: list[dict[str, Any]] = []
+    comm_summaries: list[str] = []
     for c in top_comms:
-        detail.append({"label": c.label, "size": c.size, "members": c.members[:10]})
-        for m in c.members[:3]:
+        claims_text: list[str] = []
+        for m in c.members[:4]:
             rid = engine.resolve(m)
             if rid and rid not in hi_nodes:
                 hi_nodes.append(rid)
                 why_res = engine.why(rid)
                 for cl in why_res.claims[:2]:
                     evidence.extend(cl.citations)
+                    if len(claims_text) < 2:
+                        claims_text.append(f"{cl.subject} {cl.predicate} {cl.object}")
+        label = c.label or f"#{c.community_id}"
+        summary_line = (
+            f"{label} ({c.size}): {'; '.join(claims_text)}"
+            if claims_text
+            else f"{label} ({c.size})"
+        )
+        comm_summaries.append(summary_line)
+        detail.append(
+            {
+                "label": c.label,
+                "size": c.size,
+                "members": c.members[:10],
+                "summary": "; ".join(claims_text),
+            }
+        )
 
     if not top_comms:
         return ChatAnswer(text="No communities detected in this graph.", tool="global")
-    labels = "; ".join(f"{c.label or '#' + str(c.community_id)} ({c.size})" for c in top_comms)
-    text = f"Global view across {len(comm_res.communities)} communities — top themes: {labels}."
+    text = (
+        f"Global view across {len(comm_res.communities)} communities — "
+        + " | ".join(comm_summaries[:4])
+        + "."
+    )
     return ChatAnswer(
         text=text,
         tool="global",
